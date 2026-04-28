@@ -1,0 +1,57 @@
+tiers:
+  tier0:
+    conditions: [E0, E2, E3]
+    seeds: [42, 123, 2024]
+    required_figures: [F1, F3_reduced, F4]
+    required_tables: [T1_reduced, T2, T4]
+  tier1:
+    conditions: [E0, E1, E2, E3]
+    seeds: [42, 123, 2024]
+    required_figures: [F1, F3_reduced, F4, F5]
+    required_tables: [T1, T2, T3, T4]
+  tier2:
+    conditions: [E0, E1, E2, E3, E4]
+    seeds: [7, 42, 99, 123, 2024, 31337]
+    required_figures: [F1, F3, F4, F5, F7]
+    required_tables: [T1, T2, T3, T4]
+
+conditions:
+  E0:
+    name: real_only
+    real_per_class: 5
+    classical_aug: false
+    synthetic_pipeline: null
+    synthetic_per_class: 0
+  E1:
+    name: classical_aug
+    real_per_class: 5
+    classical_aug: true
+    synthetic_pipeline: null
+    synthetic_per_class: 0
+  E2:
+    name: vae_slerp
+    real_per_class: 5
+    classical_aug: false
+    synthetic_pipeline: vae_only
+    synthetic_per_class: 20
+  E3:
+    name: diffusion_slerp
+    real_per_class: 5
+    classical_aug: false
+    synthetic_pipeline: diffusion
+    synthetic_per_class: 20
+  E4:
+    name: classical_plus_diffusion_slerp
+    real_per_class: 5
+    classical_aug: true
+    synthetic_pipeline: diffusion
+    synthetic_per_class: 20
+
+drop_order:
+  - t_strength_sweep
+  - extra_seeds
+  - E4
+  - kid_and_fid_floor
+  - failure_panel
+  - per_class_heatmap
+  - E1

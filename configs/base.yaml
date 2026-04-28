@@ -1,0 +1,263 @@
+seed: 42
+
+paths:
+  data_root: data
+  checkpoint_root: checkpoints
+  output_root: outputs
+  paper_root: paper
+
+data:
+  category: bottle
+  auto_download: true
+  download_url: https://www.mydrive.ch/shares/38536/3830184030e49fe74747669442f0f283/download/420938113-1629952094/mvtec_anomaly_detection.tar.xz
+  archive_sha256:
+  resolution_diffusion: 512
+  resolution_classifier: 224
+  k_shot: 5
+  val_per_class: 3
+  seeds: [42, 123, 2024]
+
+diffusion:
+  base_model: Manojb/stable-diffusion-2-1-base
+  cache_dir:
+  hf_token:
+  device: auto
+  seed: 42
+  dry_run: true
+  dry_run_steps: 1
+  run_validation_generation: false
+  rank: 8
+  alpha: 8
+  lr: 1.0e-4
+  weight_decay: 1.0e-2
+  steps: 3000
+  batch_size: 1
+  grad_accum: 4
+  precision: fp16
+  checkpointing_steps: 500
+  validation_steps: 250
+  target_modules: ["to_k", "to_q", "to_v", "to_out.0"]
+
+interpolation:
+  mode: diffusion
+  alphas: [0.2, 0.4, 0.6, 0.8]
+  t_strength: 350
+  guidance_scale: 7.5
+  num_inference_steps: 50
+
+generate:
+  dry_run: false
+  max_pairs: 6
+  negative_prompt: ""
+
+filtering:
+  dry_run: false
+  device: auto
+  clip_model: openai/clip-vit-base-patch32
+  clip_batch_size: 8
+  clip_prompt_pos:
+  clip_prompt_neg:
+  clip_disable_negative: false
+  clip_threshold: 0.22
+  clip_margin: 0.02
+  defect_prob_threshold: 0.5
+  min_pass_rate: 0.30
+  primary: per_seed_kshot
+  fallback: patchcore_bank
+
+classifier:
+  arch: resnet18
+  dry_run: false
+  device: auto
+  num_workers: 0
+  epochs: 50
+  batch_size: 16
+  lr_head: 1.0e-2
+  lr_backbone: 1.0e-3
+  weight_decay: 5.0e-4
+  label_smoothing: 0.1
+  early_stop_patience: 10
+  dropout: 0.5
+
+evaluation:
+  dry_run: false
+  seeds:
+
+paper:
+  dry_run: false
+
+report:
+  dry_run: false
+
+stats:
+  dry_run: false
+  primary_condition: aggregate
+
+figures:
+  dry_run: false
+  macro_f1_chart_filename: macro_f1_by_condition.png
+
+bundle:
+  dry_run: false
+  copy: false
+  fail_on_missing: false
+  out_dir: bundle
+
+verify:
+  dry_run: false
+  strict: false
+  expect_eval_aggregate: true
+  expect_no_missing_seeds: false
+  out_dir: verify
+
+archive:
+  dry_run: false
+  out_dir: archive
+  zip_prefix: defect-slerp
+  prefer_mirror: true
+  include_report: true
+  fail_if_verify_failed: false
+
+release:
+  dry_run: false
+  out_dir: release
+  record_git_revision: true
+
+ledger:
+  dry_run: false
+  out_dir: ledger
+  file: runs.jsonl
+  require_release: true
+
+complete:
+  dry_run: false
+  out_dir: complete
+
+provenance:
+  dry_run: false
+  out_dir: provenance
+  pip_freeze_max_lines: 200
+  record_torch: true
+
+export:
+  dry_run: false
+  out_dir: export
+  subdir: latest
+  clean_dest: true
+  allow_empty: false
+  include_eval_chain: true
+  include_report: true
+  include_figure: true
+
+seal:
+  dry_run: false
+  out_dir: seal
+  manifest_filename: run_seal.json
+  require_export_manifest: true
+  allow_empty: false
+
+gate:
+  dry_run: false
+  out_dir: gate
+  manifest_filename: run_gate.json
+  strict: false
+  require_verify_pass: false
+
+receipt:
+  dry_run: false
+  out_dir: receipt
+  file: runs.jsonl
+  require_gate_manifest: true
+  require_seal_manifest: true
+  require_gate_pass: true
+
+publish:
+  dry_run: false
+  out_dir: publish
+  manifest_filename: run_publish.json
+  strict: false
+  require_receipt_nonempty: true
+
+closeout:
+  dry_run: false
+  out_dir: closeout
+  manifest_filename: run_closeout.json
+  require_publish_manifest: false
+  require_full_catalog: false
+
+snapshot:
+  dry_run: false
+  out_dir: snapshot
+  subdir: ""
+  clean_dest: true
+  allow_empty: false
+  manifest_filename: snapshot_manifest.json
+  include_closeout: true
+  include_publish: true
+  include_seal: true
+  include_gate: true
+  include_export_manifest: true
+  include_receipt_log: true
+
+pack:
+  dry_run: false
+  out_dir: pack
+  manifest_filename: run_pack.json
+  zip_prefix: snapshot
+  snapshot_subdir: ""
+  overwrite: true
+
+handoff:
+  dry_run: false
+  out_dir: handoff
+  subdir: latest
+  clean_dest: true
+  manifest_filename: handoff_manifest.json
+  zip_dest_name: bundle.zip
+  pack_manifest_dest: run_pack.json
+  verify_zip_sha256: true
+
+witness:
+  dry_run: false
+  out_dir: witness
+  manifest_filename: run_witness.json
+  require_handoff_manifest: true
+  verify_handoff_bundle: true
+
+finish:
+  dry_run: false
+  out_dir: finish
+  manifest_filename: run_finish.json
+  require_witness_manifest: true
+  require_bundle_verified: true
+
+index:
+  dry_run: false
+  out_dir: index
+  manifest_filename: run_index.json
+  jsonl_filename: runs_index.jsonl
+  require_finish_manifest: true
+  require_finish_complete: true
+
+digest:
+  dry_run: false
+  out_dir: digest
+  manifest_filename: run_digest.json
+  require_index_manifest: true
+  allow_missing: false
+
+pipeline:
+  dry_run: false
+  skip: []
+  stages:
+
+experiment:
+  tier: tier0
+  conditions: [E0, E2, E3]
+  target_conditions: [E0, E1, E2, E3]
+  stretch_conditions: [E0, E1, E2, E3, E4]
+  mvp_seeds: [42, 123, 2024]
+  target_seeds: [7, 42, 99, 123, 2024]
+  stretch_seeds: [7, 42, 99, 123, 2024, 31337]
+  rq1_threshold_pp: 5.0
+  rq2_threshold_pp: 2.0

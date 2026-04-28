@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "defectslerp"
+version = "0.1.0"
+description = "Diffusion latent SLERP for few-shot industrial defect augmentation."
+readme = "README.md"
+requires-python = ">=3.10,<3.12"
+dependencies = [
+  "torch>=2.4,<2.7",
+  "torchvision>=0.19",
+  "pillow>=10.3",
+  "numpy>=1.26,<2",
+  "pandas>=2.2,<3",
+  "albumentations>=1.4,<2",
+  "opencv-python-headless>=4.9,<4.12",
+  "scikit-learn>=1.4",
+  "tqdm>=4.66",
+  "pyyaml>=6.0",
+  "omegaconf>=2.3",
+]
+
+[project.optional-dependencies]
+diffusion = [
+  "diffusers==0.36.0",
+  "peft>=0.17.0,<0.20",
+  "transformers>=4.44,<4.50",
+  "accelerate>=0.34",
+  "bitsandbytes>=0.43",
+  "safetensors>=0.4",
+]
+eval = [
+  "clean-fid>=0.1.35",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+  "seaborn>=0.13",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+defectslerp = "defectslerp.orchestration.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "real_data: tests that require the actual MVTec AD bottle files",
+]

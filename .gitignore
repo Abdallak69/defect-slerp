@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Large or generated project artifacts
+data/*
+checkpoints/*
+outputs/*
+paper/figs/*
+
+!data/.gitkeep
+!checkpoints/.gitkeep
+!outputs/**/.gitkeep
+!paper/figs/.gitkeep
+
+# Local notebooks/runtime state
+.ipynb_checkpoints/
+wandb/
