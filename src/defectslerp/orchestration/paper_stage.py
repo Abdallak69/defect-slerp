@@ -108,36 +108,115 @@ def _is_cpu_fallback(cfg: dict[str, Any]) -> bool:
     return raw in {"cpu_fallback", "pipeline_c_cpu"} or conditions == {"E0", "E2"}
 
 
-def _paper_scope(cfg: dict[str, Any]) -> dict[str, str]:
+def _cpu_e2_e0_comparison(stats: dict[str, Any] | None) -> dict[str, Any] | None:
+    for comp in (stats or {}).get("comparisons") or []:
+        if comp.get("high") == "E2" and comp.get("baseline") == "E0":
+            return comp
+    return None
+
+
+def _cpu_result_note(stats: dict[str, Any] | None) -> str:
+    comp = _cpu_e2_e0_comparison(stats)
+    if comp is None:
+        return (
+            "**Note:** CPU-only submission statistics use only ``E2`` vs ``E0``. "
+            "Diffusion-conditioned comparisons are outside this submission."
+        )
+    effect = comp.get("effect") or {}
+    mean_diff = effect.get("mean_diff")
+    threshold_pp = comp.get("threshold_pp")
+    supported = bool(effect.get("supported", False))
+    if mean_diff is None:
+        return (
+            "**Note:** The CPU fallback experiment is reported through the paired ``E2`` vs ``E0`` "
+            "table. No diffusion-conditioned comparison is part of this submission."
+        )
+    mean_pp = float(mean_diff) * 100.0
+    threshold_text = (
+        f"the predefined {float(threshold_pp):.1f} percentage point threshold"
+        if threshold_pp is not None
+        else "the predefined support threshold"
+    )
+    if supported:
+        return (
+            f"**Interpretation:** The CPU fallback experiment supports ``E2`` over ``E0`` under "
+            f"the configured rule: mean macro-F1 changes by {mean_pp:.1f} percentage points and "
+            f"clears {threshold_text}."
+        )
+    if mean_pp > 0:
+        return (
+            f"**Interpretation:** The CPU fallback experiment gives a partial but inconclusive "
+            f"result. ``E2`` improves over ``E0`` by {mean_pp:.1f} percentage points in mean "
+            f"macro-F1, but this is below {threshold_text}. The paired comparison is therefore "
+            "not marked as supported."
+        )
+    return (
+        f"**Interpretation:** The CPU fallback experiment is inconclusive or negative. ``E2`` "
+        f"changes mean macro-F1 by {mean_pp:.1f} percentage points relative to ``E0`` and does "
+        f"not clear {threshold_text}. The paired comparison is therefore not marked as supported."
+    )
+
+
+def _cpu_conclusion(stats: dict[str, Any] | None) -> str:
+    comp = _cpu_e2_e0_comparison(stats)
+    if comp is None:
+        return (
+            "The project delivers a working CPU-feasible experimental pipeline for few-shot "
+            "industrial defect augmentation. The final claim is limited to reproducible "
+            "implementation and evaluation of ``E2`` against ``E0``."
+        )
+    effect = comp.get("effect") or {}
+    mean_diff = effect.get("mean_diff")
+    supported = bool(effect.get("supported", False))
+    if supported:
+        return (
+            "The project delivers a working CPU-feasible experimental pipeline for few-shot "
+            "industrial defect augmentation. In the current run, VAE-only SLERP augmentation "
+            "satisfies the predefined support rule against the real-only baseline."
+        )
+    if mean_diff is not None and float(mean_diff) > 0:
+        return (
+            "The project delivers a working CPU-feasible experimental pipeline for few-shot "
+            "industrial defect augmentation. The main result is mixed: VAE-only SLERP "
+            "augmentation improves the baseline numerically, but not enough to satisfy the "
+            "predefined support rule. Future work should test stronger synthetic generation, "
+            "larger defect coverage, and GPU-based diffusion-conditioned variants."
+        )
+    return (
+        "The project delivers a working CPU-feasible experimental pipeline for few-shot "
+        "industrial defect augmentation. The current VAE-only SLERP result does not satisfy "
+        "the predefined support rule, so the contribution is the implemented pipeline and "
+        "honest analysis rather than evidence of a reliable improvement."
+    )
+
+
+def _paper_scope(cfg: dict[str, Any], stats: dict[str, Any] | None = None) -> dict[str, str]:
     if _is_cpu_fallback(cfg):
         return {
             "intro_scope": (
                 "This CPU-only fallback manuscript studies VAE-only latent SLERP between real "
-                "defect exemplars on MVTec AD bottle data. Diffusion-conditioned SLERP is treated "
-                "as optional future work and is not used for load-bearing claims."
+                "defect exemplars on MVTec AD bottle data. The submitted contribution is the "
+                "implemented CPU pipeline and threshold-based evaluation, not a reliable-"
+                "improvement claim."
             ),
             "interpolation_scope": (
-                "The load-bearing CPU submission uses VAE-only SLERP for E2; the "
-                "diffusion-conditioned E3 path remains a documented implementation path."
+                "The submitted CPU pipeline uses VAE-only SLERP for ``E2``. GPU-based LoRA and "
+                "diffusion-conditioned generation are optional future work and are not required "
+                "for this result."
             ),
             "experiment_scope": (
                 "This CPU-only submission evaluates the fallback comparison ``E2`` vs ``E0`` "
-                "across the MVP seeds and does not include diffusion-prior claims."
+                "across the MVP seeds. The success rule is the configured paired macro-F1 "
+                "threshold, so a numerical increase is not treated as support unless it clears "
+                "that threshold."
             ),
-            "results_note": (
-                "**Note:** CPU-only submission statistics use only ``E2`` vs ``E0``. "
-                "Diffusion-conditioned comparisons are outside this submission."
-            ),
+            "results_note": _cpu_result_note(stats),
             "limitations_scope": (
                 "Diffusion-conditioned augmentation is not evaluated in this CPU-only submission. "
                 "That extension requires GPU hardware or a separate "
                 "long-running compute environment."
             ),
-            "conclusion_scope": (
-                "The submission-ready conclusion is limited to the observed E2 VAE-SLERP "
-                "augmentation results versus the E0 real-only baseline, interpreted across "
-                "the three MVP seeds and accompanying quality metrics."
-            ),
+            "conclusion_scope": _cpu_conclusion(stats),
         }
     return {
         "intro_scope": (
@@ -219,7 +298,16 @@ def _quality_metrics_candidates(cfg: dict[str, Any], fallback: dict[str, Any] | 
     mode = str((cfg.get("quality") or {}).get("mode") or (cfg.get("interpolation") or {}).get("mode") or "").lower()
     found: list[dict[str, Any]] = []
     pattern = f"quality/seed_*/{mode}/quality_metrics.json" if mode else "quality/seed_*/**/quality_metrics.json"
-    for path in sorted(root.glob(pattern)):
+    def sort_key(path: Path) -> tuple[int, str]:
+        for part in path.parts:
+            if part.startswith("seed_"):
+                try:
+                    return (int(part.removeprefix("seed_")), path.as_posix())
+                except ValueError:
+                    break
+        return (-1, path.as_posix())
+
+    for path in sorted(root.glob(pattern), key=sort_key):
         payload = _load_json(path)
         if isinstance(payload, dict):
             found.append(payload)
@@ -428,7 +516,7 @@ def run_paper_stage(cfg: dict[str, Any]) -> dict[str, Any]:
 
     artifacts: list[str] = []
 
-    scope = _paper_scope(cfg)
+    scope = _paper_scope(cfg, stats_payload)
     results_block = _condition_results_block(summary, results_rows)
     quality_block = _quality_summary_block(quality_metrics_rows)
 

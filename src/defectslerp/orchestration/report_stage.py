@@ -104,6 +104,45 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+def _cpu_e2_e0_interpretation(stats: dict[str, Any] | None) -> str | None:
+    for comp in (stats or {}).get("comparisons") or []:
+        if comp.get("high") != "E2" or comp.get("baseline") != "E0":
+            continue
+        effect = comp.get("effect") or {}
+        mean_diff = effect.get("mean_diff")
+        threshold_pp = comp.get("threshold_pp")
+        supported = bool(effect.get("supported", False))
+        if mean_diff is None:
+            return (
+                "The CPU fallback experiment is evaluated through the paired `E2` vs `E0` "
+                "comparison, but no mean difference was available."
+            )
+        mean_pp = float(mean_diff) * 100.0
+        threshold_text = (
+            f"the predefined {float(threshold_pp):.1f} percentage point threshold"
+            if threshold_pp is not None
+            else "the predefined support threshold"
+        )
+        if supported:
+            return (
+                f"The CPU fallback experiment supports `E2` over `E0`: mean macro-F1 changes "
+                f"by {mean_pp:.1f} percentage points and clears {threshold_text}."
+            )
+        if mean_pp > 0:
+            return (
+                f"The CPU fallback experiment gives a partial but inconclusive result. `E2` "
+                f"improves over `E0` by {mean_pp:.1f} percentage points in mean macro-F1, but "
+                f"the improvement is below {threshold_text}. The paired comparison is therefore "
+                "not marked as supported."
+            )
+        return (
+            f"The CPU fallback experiment is inconclusive or negative. `E2` changes mean macro-F1 "
+            f"by {mean_pp:.1f} percentage points relative to `E0`, below {threshold_text}. The "
+            "paired comparison is therefore not marked as supported."
+        )
+    return None
+
+
 def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     """Write ``index.md`` and ``summary.json`` with pointers to eval, filter, and paper outputs."""
     rep_cfg = cfg.get("report", {})
@@ -486,6 +525,9 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         lines.append(f"- **`stats.json`:** `{_rel(stats_json, output_root)}`")
         ncmp = len(stats_data.get("comparisons") or [])
         lines.append(f"- **Paired comparisons computed:** {ncmp}")
+        interpretation = _cpu_e2_e0_interpretation(stats_data) if cpu_submission else None
+        if interpretation:
+            lines.append(f"- **Interpretation:** {interpretation}")
     elif results_csv.is_file():
         lines.append(
             f"- **`results.csv`:** `{_rel(results_csv, output_root)}` (_stats.json not found; run `make stats`._)"
@@ -506,6 +548,10 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         lines.append(f"- **Manifest:** `{_rel(bundle_manifest, output_root)}` ({np_}/{nt} artifacts present)")
         if bundle_data.get("copy_performed"):
             lines.append("- **Mirror copy:** `bundle/mirror/`")
+    elif cpu_submission:
+        lines.append(
+            "_Bundle is produced after the first report pass in `make cpu-submission`; rerun `make report` after `make bundle` to refresh this pointer._"
+        )
     else:
         lines.append("_No bundle manifest — run `make bundle` (after figures/stats)._")
     lines.extend(["", "## Verify", ""])
@@ -514,6 +560,10 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         nf = verify_data.get("n_failed", 0)
         lines.append(f"- **Status:** {pf} ({nf} failed checks)")
         lines.append(f"- **Report:** `{_rel(verify_report, output_root)}`")
+    elif cpu_submission:
+        lines.append(
+            "_Verify is produced after the first report pass in `make cpu-submission`; rerun `make report` after `make verify` to refresh this pointer._"
+        )
     else:
         lines.append("_No verify report — run `make verify` (after `make bundle`)._")
     lines.extend(["", "## Archive", ""])

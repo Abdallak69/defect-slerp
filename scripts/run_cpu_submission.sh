@@ -65,14 +65,10 @@ echo "5/6 bundle verification"
 make bundle CONFIG="${CONFIG}"
 make verify CONFIG="${CONFIG}"
 make complete CONFIG="${CONFIG}"
-make report CONFIG="${CONFIG}"
-make bundle CONFIG="${CONFIG}"
-make verify CONFIG="${CONFIG}"
-make complete CONFIG="${CONFIG}"
 
 echo "6/6 final checks"
 ruff check src tests
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=src pytest -q
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=src pytest -q -m "not real_data"
 make test-data CONFIG="${CONFIG}"
 
 echo "CPU-only submission artifacts are under outputs/eval/conditions, outputs/stats.json, paper/, and outputs/report/."

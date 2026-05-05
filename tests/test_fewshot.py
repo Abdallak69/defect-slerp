@@ -46,6 +46,25 @@ def test_verify_no_leakage_raises_on_duplicate() -> None:
         verify_no_leakage(split)
 
 
+def test_verify_no_leakage_catches_relative_and_absolute_duplicates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    img = tmp_path / "same.png"
+    img.write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)
+
+    split = {
+        "train": {"good": [Path("same.png")]},
+        "val": {"good": []},
+        "test": {"good": []},
+    }
+    extra = {"external": [img.resolve()]}
+
+    with pytest.raises(AssertionError, match="Leakage"):
+        verify_no_leakage(split, extra_groups=extra)
+
+
 def test_within_class_pairs_count() -> None:
     assert len(within_class_pairs(_paths("cls", 5))) == 10
 

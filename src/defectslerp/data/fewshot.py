@@ -55,7 +55,7 @@ def verify_no_leakage(split: dict[str, dict[str, list[Path]]], extra_groups: dic
 
     for group_name, paths in groups.items():
         for path in paths:
-            resolved = Path(path)
+            resolved = Path(path).expanduser().resolve()
             if resolved in seen:
                 raise AssertionError(f"Leakage: {resolved} appears in {seen[resolved]} and {group_name}")
             seen[resolved] = group_name

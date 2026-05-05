@@ -4,7 +4,7 @@
 The MVTec AD dataset is distributed under CC BY-NC-SA 4.0; generated artifacts are for
 non-commercial research use consistent with that license.
 
-**Interpolation.** The load-bearing CPU submission uses VAE-only SLERP for E2; the diffusion-conditioned E3 path remains a documented implementation path.
+**Interpolation.** The submitted CPU pipeline uses VAE-only SLERP for ``E2``. GPU-based LoRA and diffusion-conditioned generation are optional future work and are not required for this result.
 
 **Filtering.** CLIP cosine gate on synthetic PNGs (`filtering.*` thresholds).
 

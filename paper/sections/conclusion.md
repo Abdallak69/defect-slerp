@@ -1,3 +1,3 @@
 # Conclusion
 
-The submission-ready conclusion is limited to the observed E2 VAE-SLERP augmentation results versus the E0 real-only baseline, interpreted across the three MVP seeds and accompanying quality metrics.
+The project delivers a working CPU-feasible experimental pipeline for few-shot industrial defect augmentation. The main result is mixed: VAE-only SLERP augmentation improves the baseline numerically, but not enough to satisfy the predefined support rule. Future work should test stronger synthetic generation, larger defect coverage, and GPU-based diffusion-conditioned variants.
