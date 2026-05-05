@@ -107,8 +107,11 @@ def compute_clip_similarity(
     with torch.no_grad():
         for start in range(0, len(images), batch_size):
             batch_paths = images[start : start + batch_size]
-            pil_images = [Image.open(path).convert("RGB") for path in batch_paths]
+            pil_images: list[Image.Image] = []
             try:
+                for path in batch_paths:
+                    with Image.open(path) as raw:
+                        pil_images.append(raw.convert("RGB"))
                 image_inputs = _to_device(processor(images=pil_images, return_tensors="pt"))
                 image_emb = model.get_image_features(**image_inputs)
                 image_emb = image_emb / image_emb.norm(dim=-1, keepdim=True)

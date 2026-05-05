@@ -26,8 +26,9 @@ class BottleImageDataset(Dataset):
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
         path, label = self.items[idx]
-        image = Image.open(path).convert("RGB")
-        tensor = preprocess_for_classifier(image, self.resolution)
+        with Image.open(path) as raw:
+            image = raw.convert("RGB")
+            tensor = preprocess_for_classifier(image, self.resolution)
         return tensor, label
 
 

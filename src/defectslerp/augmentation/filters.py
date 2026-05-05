@@ -75,21 +75,28 @@ def filter_by_clip_score(
     with torch_mod.no_grad():
         for start in range(0, len(images), batch_size):
             batch_paths = images[start : start + batch_size]
-            pil_images = [Image.open(p).convert("RGB") for p in batch_paths]
+            pil_images: list[Any] = []
+            try:
+                for path in batch_paths:
+                    with Image.open(path) as raw:
+                        pil_images.append(raw.convert("RGB"))
 
-            inputs = _to_device(processor(images=pil_images, return_tensors="pt", padding=True))
-            img_emb = model.get_image_features(**inputs)
-            img_emb = img_emb / img_emb.norm(dim=-1, keepdim=True)
+                inputs = _to_device(processor(images=pil_images, return_tensors="pt", padding=True))
+                img_emb = model.get_image_features(**inputs)
+                img_emb = img_emb / img_emb.norm(dim=-1, keepdim=True)
 
-            cos_p = (img_emb @ emb_pos.T).squeeze(-1)
-            if emb_neg is not None:
-                cos_n = (img_emb @ emb_neg.T).squeeze(-1)
-                ok = (cos_p >= threshold_pos) & (cos_p - cos_n >= margin)
-            else:
-                ok = cos_p >= threshold_pos
+                cos_p = (img_emb @ emb_pos.T).squeeze(-1)
+                if emb_neg is not None:
+                    cos_n = (img_emb @ emb_neg.T).squeeze(-1)
+                    ok = (cos_p >= threshold_pos) & (cos_p - cos_n >= margin)
+                else:
+                    ok = cos_p >= threshold_pos
 
-            cos_values.extend([float(x) for x in cos_p.cpu().tolist()])
-            passes.extend([bool(x) for x in ok.cpu().tolist()])
+                cos_values.extend([float(x) for x in cos_p.cpu().tolist()])
+                passes.extend([bool(x) for x in ok.cpu().tolist()])
+            finally:
+                for image in pil_images:
+                    image.close()
 
     return passes, cos_values
 
@@ -194,12 +201,12 @@ def filter_by_classifier_confidence(
     passes: list[bool] = []
     with torch.no_grad():
         for path in images:
-            image = Image.open(path).convert("RGB")
-            tensor = preprocess_for_classifier(image, resolution).unsqueeze(0).to(device)
+            with Image.open(path) as raw:
+                image = raw.convert("RGB")
+                tensor = preprocess_for_classifier(image, resolution).unsqueeze(0).to(device)
             logits = model(tensor)
             probs = torch.softmax(logits, dim=-1)
             passes.append(bool(float(probs[0, target_class_index].detach().cpu()) >= threshold))
-            image.close()
     return passes
 
 
@@ -265,11 +272,9 @@ class _BinaryImageDataset(Dataset):
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
         path, label = self.items[idx]
-        image = Image.open(path).convert("RGB")
-        try:
+        with Image.open(path) as raw:
+            image = raw.convert("RGB")
             return preprocess_for_classifier(image, self.resolution), int(label)
-        finally:
-            image.close()
 
 
 def _select_device(requested: str | None) -> str:
@@ -283,12 +288,10 @@ def _select_device(requested: str | None) -> str:
 
 
 def _image_feature(path: Path, resolution: int) -> np.ndarray:
-    image = Image.open(path).convert("RGB").resize((resolution, resolution))
-    try:
+    with Image.open(path) as raw:
+        image = raw.convert("RGB").resize((resolution, resolution))
         arr = np.asarray(image, dtype=np.float32) / 255.0
         coarse = np.asarray(image.resize((4, 4)), dtype=np.float32).reshape(-1) / 255.0
-    finally:
-        image.close()
     mean = arr.mean(axis=(0, 1))
     std = arr.std(axis=(0, 1))
     return np.concatenate([mean, std, coarse]).astype(np.float32)

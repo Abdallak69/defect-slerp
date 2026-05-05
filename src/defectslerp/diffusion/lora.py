@@ -45,9 +45,11 @@ class LoRATrainDataset:
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         item = self.items[idx]
-        image = Image.open(item.path).convert("RGB")
+        with Image.open(item.path) as raw:
+            image = raw.convert("RGB")
+            pixel_values = preprocess_for_sd(image, self.resolution)
         return {
-            "pixel_values": preprocess_for_sd(image, self.resolution),
+            "pixel_values": pixel_values,
             "prompt": item.prompt,
             "defect_class": item.defect_class,
             "path": str(item.path),

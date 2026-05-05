@@ -303,6 +303,7 @@ def generate_interpolation_grid(
 
 
 def _load_sd_tensor(path: Path, resolution: int, device: str | torch.device, dtype: torch.dtype) -> torch.Tensor:
-    image = Image.open(path).convert("RGB")
-    tensor = preprocess_for_sd(image, resolution).unsqueeze(0).to(device=device, dtype=dtype)
+    with Image.open(path) as raw:
+        image = raw.convert("RGB")
+        tensor = preprocess_for_sd(image, resolution).unsqueeze(0).to(device=device, dtype=dtype)
     return tensor

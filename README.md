@@ -52,6 +52,13 @@ SLERP synthetic samples for seeds `42`, `123`, and `2024`, filters them with the
 and evaluates `E0` and `E2`, then writes stats, figures, paper sections, report, bundle, verify, and
 completion artifacts.
 
+The full command runs lint and non-real-data tests at the end. To also run the real-data integration
+tests as part of the same script, use:
+
+```bash
+DEFECTSLERP_REQUIRE_REAL_DATA=1 make cpu-submission
+```
+
 Expected handoff outputs include:
 
 ```text

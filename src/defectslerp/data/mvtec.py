@@ -112,7 +112,8 @@ class MVTecBottleDataset:
 
     def __getitem__(self, idx: int) -> dict:
         item = self.items[idx]
-        image = Image.open(item.path).convert("RGB")
+        with Image.open(item.path) as raw:
+            image = raw.convert("RGB")
 
         if self.augment is not None:
             tensor = self.augment(image)

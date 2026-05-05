@@ -53,10 +53,10 @@ def build_qualitative_grid(
         for col, path in enumerate(row_paths):
             x = pad + col * (thumb + pad)
             if path is not None and Path(path).is_file():
-                img = Image.open(path).convert("RGB")
-                img.thumbnail((thumb, thumb))
-                canvas.paste(img, (x + (thumb - img.width) // 2, y + (thumb - img.height) // 2))
-                img.close()
+                with Image.open(path) as raw:
+                    img = raw.convert("RGB")
+                    img.thumbnail((thumb, thumb))
+                    canvas.paste(img, (x + (thumb - img.width) // 2, y + (thumb - img.height) // 2))
             else:
                 draw.rectangle((x, y, x + thumb, y + thumb), outline="gray")
                 draw.text((x + 8, y + thumb // 2 - 6), "missing", fill="gray", font=font)

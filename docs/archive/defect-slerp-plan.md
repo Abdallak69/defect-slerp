@@ -1,3 +1,9 @@
+# Superseded planning document
+
+This file is an archived planning/specification document for an earlier GPU-oriented project plan.
+It is not the submitted artefact. The submitted coursework path is CPU-only and is documented in
+`README.md` and `SUBMISSION.md`.
+
 # Diffusion latent interpolation for defect augmentation: a 3-day project plan
 
 **Course:** HKU DASE 3156 Computer Vision and Applications · **Format:** Solo research project, 3 days · **Compute:** Google Colab free tier (T4, 15 GB VRAM, 12 h session cap) · **Dataset:** MVTec AD, "bottle" category · **Deliverable:** Working code + ICCV/CVPR/WACV-style paper.

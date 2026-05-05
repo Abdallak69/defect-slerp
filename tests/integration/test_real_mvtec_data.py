@@ -53,9 +53,10 @@ def test_real_images_pass_critical_preprocessing() -> None:
     files = load_category(mvtec_root, "bottle")
     sample_path = files["train_good"][0]
 
-    image = Image.open(sample_path).convert("RGB")
-    sd_tensor = preprocess_for_sd(image, size=512)
-    classifier_tensor = preprocess_for_classifier(image, size=224)
+    with Image.open(sample_path) as raw:
+        image = raw.convert("RGB")
+        sd_tensor = preprocess_for_sd(image, size=512)
+        classifier_tensor = preprocess_for_classifier(image, size=224)
 
     assert tuple(sd_tensor.shape) == (3, 512, 512)
     assert float(sd_tensor.min()) >= -1.0

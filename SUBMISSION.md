@@ -42,6 +42,12 @@ PYTHONPATH=src python -m defectslerp.orchestration.cli smoke --config configs/cp
 make cpu-submission
 ```
 
+To include the real-data integration tests at the end of the same script:
+
+```bash
+DEFECTSLERP_REQUIRE_REAL_DATA=1 make cpu-submission
+```
+
 ## Final Artifact Checks
 
 ```bash
