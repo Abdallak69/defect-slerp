@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,13 +27,149 @@ def _path_for_required_name(cfg: dict[str, Any], name: str) -> Path | None:
     return lookup.get(name)
 
 
+def _cpu_submission_enabled(cfg: dict[str, Any]) -> bool:
+    vcfg = cfg.get("verify") or {}
+    if bool(vcfg.get("cpu_submission", False)):
+        return True
+    exp = cfg.get("experiment") or {}
+    conditions = {str(c).upper() for c in exp.get("conditions", [])}
+    return str(exp.get("submission_mode", "")).strip().lower() in {
+        "cpu_fallback",
+        "pipeline_c_cpu",
+    } or conditions == {"E0", "E2"}
+
+
+def _mvp_seeds(cfg: dict[str, Any]) -> list[int]:
+    exp = cfg.get("experiment") or {}
+    data = cfg.get("data") or {}
+    raw = exp.get("mvp_seeds") or data.get("seeds") or [cfg.get("seed", 42)]
+    return [int(seed) for seed in raw]
+
+
+def _read_json(path: Path) -> Any | None:
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _append_cpu_submission_checks(cfg: dict[str, Any], checks: list[dict[str, Any]]) -> None:
+    """Add strict CPU fallback checks for the E0/E2 submission path."""
+    output_root = Path(cfg.get("paths", {}).get("output_root", "outputs"))
+    seeds = _mvp_seeds(cfg)
+    expected_conditions = ["E0", "E2"]
+
+    for condition in expected_conditions:
+        path = output_root / "eval" / "conditions" / condition / "summary.json"
+        payload = _read_json(path)
+        present = isinstance(payload, dict)
+        loaded = sorted(int(seed) for seed in (payload or {}).get("seeds_loaded", []))
+        missing = sorted(int(seed) for seed in (payload or {}).get("seeds_missing", []))
+        checks.append(
+            {
+                "id": f"cpu:condition_summary:{condition}",
+                "ok": present and loaded == seeds and not missing,
+                "path": path.as_posix(),
+                "detail": {
+                    "present": present,
+                    "seeds_expected": seeds,
+                    "seeds_loaded": loaded,
+                    "seeds_missing": missing,
+                },
+            }
+        )
+
+    results_path = output_root / "results.csv"
+    rows: list[dict[str, str]] = []
+    if results_path.is_file():
+        with results_path.open(encoding="utf-8", newline="") as fh:
+            rows = [dict(row) for row in csv.DictReader(fh)]
+    row_pairs = sorted((str(row.get("condition", "")), int(row.get("seed", -1))) for row in rows)
+    expected_pairs = sorted((condition, seed) for condition in expected_conditions for seed in seeds)
+    checks.append(
+        {
+            "id": "cpu:results_csv_e0_e2_only",
+            "ok": row_pairs == expected_pairs,
+            "path": results_path.as_posix(),
+            "detail": {
+                "rows": row_pairs,
+                "expected": expected_pairs,
+            },
+        }
+    )
+
+    stats_path = output_root / "stats.json"
+    stats = _read_json(stats_path)
+    comparisons = (stats or {}).get("comparisons") if isinstance(stats, dict) else []
+    e2_e0_ok = any(
+        comp.get("high") == "E2"
+        and comp.get("baseline") == "E0"
+        and comp.get("status") == "ok"
+        for comp in comparisons or []
+    )
+    no_e3 = all(comp.get("high") != "E3" and comp.get("baseline") != "E3" for comp in comparisons or [])
+    checks.append(
+        {
+            "id": "cpu:stats_e2_vs_e0_only",
+            "ok": bool(e2_e0_ok and no_e3),
+            "path": stats_path.as_posix(),
+            "detail": {
+                "e2_vs_e0_ok": e2_e0_ok,
+                "no_e3_comparisons": no_e3,
+                "n_comparisons": len(comparisons or []),
+            },
+        }
+    )
+
+    for seed in seeds:
+        filter_path = output_root / "filter" / f"seed_{seed}" / "vae_only" / "summary.json"
+        filter_payload = _read_json(filter_path)
+        filter_ok = isinstance(filter_payload, dict) and int(filter_payload.get("pass_count", 0)) > 0
+        checks.append(
+            {
+                "id": f"cpu:filter_summary:seed_{seed}",
+                "ok": filter_ok,
+                "path": filter_path.as_posix(),
+                "detail": {
+                    "present": isinstance(filter_payload, dict),
+                    "pass_count": (filter_payload or {}).get("pass_count"),
+                    "filter_route": (filter_payload or {}).get("filter_route"),
+                },
+            }
+        )
+
+        quality_path = output_root / "quality" / f"seed_{seed}" / "vae_only" / "quality_metrics.json"
+        quality_payload = _read_json(quality_path)
+        quality_ok = (
+            isinstance(quality_payload, dict)
+            and int(quality_payload.get("n_synthetic", 0)) > 0
+            and str(quality_payload.get("mode")) == "vae_only"
+        )
+        checks.append(
+            {
+                "id": f"cpu:quality_metrics:seed_{seed}",
+                "ok": quality_ok,
+                "path": quality_path.as_posix(),
+                "detail": {
+                    "present": isinstance(quality_payload, dict),
+                    "mode": (quality_payload or {}).get("mode"),
+                    "n_synthetic": (quality_payload or {}).get("n_synthetic"),
+                },
+            }
+        )
+
+
 def run_verify_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     """Write ``verify_report.json`` and optionally fail when ``verify.strict``."""
     vcfg = cfg.get("verify") or {}
     verify_root = resolve_verify_root(cfg)
     report_path = verify_root / "verify_report.json"
 
-    default_required = ("eval_summary", "stats_json", "results_csv", "bundle_manifest")
+    cpu_mode = _cpu_submission_enabled(cfg)
+    default_required = (
+        ("stats_json", "results_csv", "bundle_manifest")
+        if cpu_mode
+        else ("eval_summary", "stats_json", "results_csv", "bundle_manifest")
+    )
     required = vcfg.get("required_names")
     if required is None:
         required = list(default_required)
@@ -66,7 +203,7 @@ def run_verify_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         )
 
     eval_path = output_root / "eval" / "summary.json"
-    if eval_path.is_file():
+    if eval_path.is_file() and not cpu_mode:
         try:
             ev = json.loads(eval_path.read_text(encoding="utf-8"))
             agg = ev.get("aggregate") or {}
@@ -126,6 +263,9 @@ def run_verify_stage(cfg: dict[str, Any]) -> dict[str, Any]:
                     "detail": str(exc),
                 }
             )
+
+    if cpu_mode:
+        _append_cpu_submission_checks(cfg, checks)
 
     failed = [c for c in checks if not c.get("ok")]
     passed = len(failed) == 0

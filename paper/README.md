@@ -2,12 +2,12 @@
 
 Conference-style paper workspace.
 
-Planned Tier 0 sections:
+CPU submission sections:
 
 - Introduction
 - Method
 - Experiments
-- Results: main table and E3-vs-E2 ablation
+- Results: E2 VAE-SLERP vs E0 real-only baseline
 - Conclusion
 
 Generated figures should be written to `paper/figs/`.

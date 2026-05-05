@@ -7,7 +7,11 @@ from PIL import Image
 
 from defectslerp.classifier.dataset import BottleImageDataset, labeled_items_from_split_branch
 from defectslerp.classifier.model import build_resnet18
-from defectslerp.orchestration.classify_stage import run_classify_stage
+from defectslerp.orchestration.classify_stage import (
+    classify_output_dir,
+    run_classify_stage,
+    synthetic_items_for_condition,
+)
 
 
 def test_build_resnet18_forward_cpu() -> None:
@@ -74,6 +78,34 @@ def test_run_classify_stage_dry_run(tmp_path: Path) -> None:
     result = run_classify_stage(cfg)
     assert result["dry_run"] is True
     assert result["train_n"] == 4
+
+
+def test_condition_synthetic_items_and_output_dir(tmp_path: Path) -> None:
+    out = tmp_path / "outputs"
+    accepted = out / "filter" / "seed_42" / "vae_only" / "accepted"
+    accepted.mkdir(parents=True)
+    synth = accepted / "x.png"
+    Image.new("RGB", (8, 8)).save(synth)
+    manifest = out / "filter" / "seed_42" / "vae_only" / "filtered.jsonl"
+    manifest.write_text(
+        json.dumps(
+            {
+                "output_path": synth.as_posix(),
+                "defect_class": "broken_large",
+                "filter_pass": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    cfg = {
+        "paths": {"output_root": str(out)},
+        "classifier": {"condition": "E2", "synthetic_per_class": 20},
+    }
+    rows = synthetic_items_for_condition(cfg, "E2", 42)
+    assert rows == [(synth, 1)]
+    assert classify_output_dir(cfg, 42) == out / "classify" / "conditions" / "E2" / "seed_42"
 
 
 def test_train_classifier_one_epoch_smoke(tmp_path: Path) -> None:

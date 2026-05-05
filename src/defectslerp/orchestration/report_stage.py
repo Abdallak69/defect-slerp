@@ -7,25 +7,45 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from defectslerp.orchestration.ack_stage import resolve_ack_root
 from defectslerp.orchestration.archive_stage import resolve_archive_root
+from defectslerp.orchestration.attest_stage import resolve_attest_root
+from defectslerp.orchestration.belay_stage import resolve_belay_root
 from defectslerp.orchestration.bundle_stage import resolve_bundle_root
+from defectslerp.orchestration.buoy_stage import resolve_buoy_root
+from defectslerp.orchestration.certify_stage import resolve_certify_root
+from defectslerp.orchestration.cleat_stage import resolve_cleat_root
 from defectslerp.orchestration.closeout_stage import resolve_closeout_root
 from defectslerp.orchestration.complete_stage import resolve_complete_root
 from defectslerp.orchestration.digest_stage import resolve_digest_root
+from defectslerp.orchestration.dock_stage import resolve_dock_root
+from defectslerp.orchestration.emit_stage import resolve_emit_root
+from defectslerp.orchestration.enroll_stage import resolve_enroll_root
 from defectslerp.orchestration.export_stage import resolve_export_dest_dir
 from defectslerp.orchestration.finish_stage import resolve_finish_root
 from defectslerp.orchestration.gate_stage import resolve_gate_root
 from defectslerp.orchestration.handoff_stage import resolve_handoff_root
+from defectslerp.orchestration.haul_stage import resolve_haul_root
 from defectslerp.orchestration.index_stage import resolve_index_root
 from defectslerp.orchestration.ledger_stage import resolve_ledger_file
+from defectslerp.orchestration.lock_stage import resolve_lock_root
+from defectslerp.orchestration.moor_stage import resolve_moor_root
 from defectslerp.orchestration.pack_stage import resolve_pack_root
+from defectslerp.orchestration.pin_stage import resolve_pin_root
 from defectslerp.orchestration.provenance_stage import resolve_provenance_root
 from defectslerp.orchestration.publish_stage import resolve_publish_root
+from defectslerp.orchestration.quality_stage import resolve_quality_output_dir
+from defectslerp.orchestration.ratify_stage import resolve_ratify_root
 from defectslerp.orchestration.receipt_stage import resolve_receipt_file
+from defectslerp.orchestration.reeve_stage import resolve_reeve_root
+from defectslerp.orchestration.register_stage import resolve_register_root
+from defectslerp.orchestration.relay_stage import resolve_relay_root
 from defectslerp.orchestration.release_stage import resolve_release_root
 from defectslerp.orchestration.seal_stage import resolve_seal_root
 from defectslerp.orchestration.snapshot_stage import resolve_snapshot_root
 from defectslerp.orchestration.verify_stage import resolve_verify_root
+from defectslerp.orchestration.vouch_stage import resolve_vouch_root
+from defectslerp.orchestration.warp_stage import resolve_warp_root
 from defectslerp.orchestration.witness_stage import resolve_witness_root
 
 
@@ -40,6 +60,48 @@ def _rel(p: Path, base: Path) -> str:
         return p.resolve().relative_to(base.resolve()).as_posix()
     except ValueError:
         return p.as_posix()
+
+
+def _is_cpu_submission(cfg: dict[str, Any]) -> bool:
+    exp = cfg.get("experiment") or {}
+    raw = str(exp.get("submission_mode", "")).strip().lower()
+    conditions = {str(c).upper() for c in exp.get("conditions", [])}
+    return raw in {"cpu_fallback", "pipeline_c_cpu"} or conditions == {"E0", "E2"}
+
+
+def _cpu_seeds(cfg: dict[str, Any]) -> list[int]:
+    exp = cfg.get("experiment") or {}
+    data = cfg.get("data") or {}
+    raw = exp.get("mvp_seeds") or data.get("seeds") or [cfg.get("seed", 42)]
+    return [int(seed) for seed in raw]
+
+
+def _load_cpu_condition_summaries(output_root: Path) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for condition in ("E0", "E2"):
+        path = output_root / "eval" / "conditions" / condition / "summary.json"
+        payload = _read_json(path)
+        if isinstance(payload, dict):
+            out[condition] = payload
+    return out
+
+
+def _load_cpu_seed_artifacts(
+    output_root: Path,
+    seeds: list[int],
+    leaf: str,
+) -> list[tuple[int, Path, dict[str, Any]]]:
+    found: list[tuple[int, Path, dict[str, Any]]] = []
+    for seed in seeds:
+        path = output_root / leaf.format(seed=seed)
+        payload = _read_json(path)
+        if isinstance(payload, dict):
+            found.append((seed, path, payload))
+    return found
+
+
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
 
 
 def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -60,10 +122,48 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
 
     eval_path = output_root / "eval" / "summary.json"
     eval_data = _read_json(eval_path)
+    cpu_submission = _is_cpu_submission(cfg)
+    cpu_seeds = _cpu_seeds(cfg)
+    cpu_condition_data = _load_cpu_condition_summaries(output_root) if cpu_submission else {}
 
-    filter_glob = list(output_root.glob("filter/seed_*/summary.json"))
+    filter_glob = [
+        *output_root.glob("filter/seed_*/summary.json"),
+        *output_root.glob("filter/seed_*/*/summary.json"),
+    ]
     filter_data = _read_json(filter_glob[0]) if filter_glob else None
     filter_path = filter_glob[0] if filter_glob else None
+    cpu_filter_data = (
+        _load_cpu_seed_artifacts(
+            output_root,
+            cpu_seeds,
+            "filter/seed_{seed}/vae_only/summary.json",
+        )
+        if cpu_submission
+        else []
+    )
+
+    quality_metrics = resolve_quality_output_dir(cfg) / "quality_metrics.json"
+    quality_data = _read_json(quality_metrics)
+    quality_summary = output_root / "quality" / "summary.json"
+    quality_summary_data = _read_json(quality_summary)
+    quality_report_data = quality_data
+    quality_report_path = quality_metrics
+    cpu_quality_data = (
+        _load_cpu_seed_artifacts(
+            output_root,
+            cpu_seeds,
+            "quality/seed_{seed}/vae_only/quality_metrics.json",
+        )
+        if cpu_submission
+        else []
+    )
+    if quality_report_data is None and isinstance(quality_summary_data, dict):
+        latest_quality = quality_summary_data.get("latest")
+        if isinstance(latest_quality, dict):
+            quality_report_data = latest_quality
+            latest_path = quality_summary_data.get("latest_metrics_path")
+            if isinstance(latest_path, str) and latest_path:
+                quality_report_path = Path(latest_path)
 
     paper_manifest = paper_root / "generated" / "build_manifest.json"
     paper_data = _read_json(paper_manifest)
@@ -170,6 +270,109 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     digest_manifest_p = resolve_digest_root(cfg) / d_man
     digest_data = _read_json(digest_manifest_p)
 
+    lcfg_rep = cfg.get("lock") or {}
+    l_man = str(lcfg_rep.get("manifest_filename", "run_lock.json")).strip() or "run_lock.json"
+    lock_manifest_p = resolve_lock_root(cfg) / l_man
+    lock_data = _read_json(lock_manifest_p)
+
+    ecfg_rep = cfg.get("emit") or {}
+    e_man = str(ecfg_rep.get("manifest_filename", "run_emit.json")).strip() or "run_emit.json"
+    emit_manifest_p = resolve_emit_root(cfg) / e_man
+    emit_data = _read_json(emit_manifest_p)
+
+    acfg_rep = cfg.get("ack") or {}
+    a_man = str(acfg_rep.get("manifest_filename", "run_ack.json")).strip() or "run_ack.json"
+    ack_manifest_p = resolve_ack_root(cfg) / a_man
+    ack_data = _read_json(ack_manifest_p)
+
+    ccfg_rep = cfg.get("certify") or {}
+    c_man = str(ccfg_rep.get("manifest_filename", "run_certify.json")).strip() or "run_certify.json"
+    certify_manifest_p = resolve_certify_root(cfg) / c_man
+    certify_data = _read_json(certify_manifest_p)
+
+    rcfg_rep = cfg.get("register") or {}
+    r_man = str(rcfg_rep.get("manifest_filename", "run_register.json")).strip() or "run_register.json"
+    register_manifest_p = resolve_register_root(cfg) / r_man
+    register_data = _read_json(register_manifest_p)
+    jl_reg_name = str(rcfg_rep.get("jsonl_filename", "certified_runs.jsonl")).strip() or "certified_runs.jsonl"
+    register_jsonl_p = resolve_register_root(cfg) / jl_reg_name
+
+    pcfg_pin = cfg.get("pin") or {}
+    pin_man = str(pcfg_pin.get("manifest_filename", "run_pin.json")).strip() or "run_pin.json"
+    pin_manifest_p = resolve_pin_root(cfg) / pin_man
+    pin_data = _read_json(pin_manifest_p)
+
+    acfg_rep = cfg.get("attest") or {}
+    attest_man = str(acfg_rep.get("manifest_filename", "run_attest.json")).strip() or "run_attest.json"
+    attest_manifest_p = resolve_attest_root(cfg) / attest_man
+    attest_data = _read_json(attest_manifest_p)
+
+    rlcfg_rep = cfg.get("relay") or {}
+    relay_man = str(rlcfg_rep.get("manifest_filename", "run_relay.json")).strip() or "run_relay.json"
+    relay_manifest_p = resolve_relay_root(cfg) / relay_man
+    relay_data = _read_json(relay_manifest_p)
+
+    vcfg_rep = cfg.get("vouch") or {}
+    vouch_man = str(vcfg_rep.get("manifest_filename", "run_vouch.json")).strip() or "run_vouch.json"
+    vouch_manifest_p = resolve_vouch_root(cfg) / vouch_man
+    vouch_data = _read_json(vouch_manifest_p)
+
+    ratify_cfg_rep = cfg.get("ratify") or {}
+    ratify_man = str(ratify_cfg_rep.get("manifest_filename", "run_ratify.json")).strip() or "run_ratify.json"
+    ratify_manifest_p = resolve_ratify_root(cfg) / ratify_man
+    ratify_data = _read_json(ratify_manifest_p)
+
+    enroll_cfg_rep = cfg.get("enroll") or {}
+    enroll_man = str(enroll_cfg_rep.get("manifest_filename", "run_enroll.json")).strip() or "run_enroll.json"
+    enroll_manifest_p = resolve_enroll_root(cfg) / enroll_man
+    enroll_data = _read_json(enroll_manifest_p)
+    jl_enroll_name = str(enroll_cfg_rep.get("jsonl_filename", "ratified_tail_runs.jsonl")).strip() or "ratified_tail_runs.jsonl"
+    enroll_jsonl_p = resolve_enroll_root(cfg) / jl_enroll_name
+
+    moor_cfg_rep = cfg.get("moor") or {}
+    moor_man = str(moor_cfg_rep.get("manifest_filename", "run_moor.json")).strip() or "run_moor.json"
+    moor_manifest_p = resolve_moor_root(cfg) / moor_man
+    moor_data = _read_json(moor_manifest_p)
+
+    dock_cfg_rep = cfg.get("dock") or {}
+    dock_man = str(dock_cfg_rep.get("manifest_filename", "run_dock.json")).strip() or "run_dock.json"
+    dock_manifest_p = resolve_dock_root(cfg) / dock_man
+    dock_data = _read_json(dock_manifest_p)
+
+    buoy_cfg_rep = cfg.get("buoy") or {}
+    buoy_man = str(buoy_cfg_rep.get("manifest_filename", "run_buoy.json")).strip() or "run_buoy.json"
+    buoy_manifest_p = resolve_buoy_root(cfg) / buoy_man
+    buoy_data = _read_json(buoy_manifest_p)
+
+    cleat_cfg_rep = cfg.get("cleat") or {}
+    cleat_man = str(cleat_cfg_rep.get("manifest_filename", "run_cleat.json")).strip() or "run_cleat.json"
+    cleat_manifest_p = resolve_cleat_root(cfg) / cleat_man
+    cleat_data = _read_json(cleat_manifest_p)
+
+    belay_cfg_rep = cfg.get("belay") or {}
+    belay_man = str(belay_cfg_rep.get("manifest_filename", "run_belay.json")).strip() or "run_belay.json"
+    belay_manifest_p = resolve_belay_root(cfg) / belay_man
+    belay_data = _read_json(belay_manifest_p)
+
+    warp_cfg_rep = cfg.get("warp") or {}
+    warp_man = str(warp_cfg_rep.get("manifest_filename", "run_warp.json")).strip() or "run_warp.json"
+    warp_manifest_p = resolve_warp_root(cfg) / warp_man
+    warp_data = _read_json(warp_manifest_p)
+    jl_warp_name = (
+        str(warp_cfg_rep.get("jsonl_filename", "belayed_tail_runs.jsonl")).strip() or "belayed_tail_runs.jsonl"
+    )
+    warp_jsonl_p = resolve_warp_root(cfg) / jl_warp_name
+
+    haul_cfg_rep = cfg.get("haul") or {}
+    haul_man = str(haul_cfg_rep.get("manifest_filename", "run_haul.json")).strip() or "run_haul.json"
+    haul_manifest_p = resolve_haul_root(cfg) / haul_man
+    haul_data = _read_json(haul_manifest_p)
+
+    reeve_cfg_rep = cfg.get("reeve") or {}
+    reeve_man = str(reeve_cfg_rep.get("manifest_filename", "run_reeve.json")).strip() or "run_reeve.json"
+    reeve_manifest_p = resolve_reeve_root(cfg) / reeve_man
+    reeve_data = _read_json(reeve_manifest_p)
+
     lines: list[str] = [
         "# Defect SLERP run report",
         "",
@@ -184,7 +387,20 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "## Evaluation",
         "",
     ]
-    if eval_data is not None:
+    if cpu_condition_data:
+        for condition in sorted(cpu_condition_data):
+            summary = cpu_condition_data[condition]
+            agg = summary.get("aggregate", {})
+            lines.append(
+                f"- **{condition} macro-F1 (mean ± std):** "
+                f"{float(agg.get('macro_f1_mean', 0)):.4f} ± "
+                f"{float(agg.get('macro_f1_std', 0)):.4f} (n={agg.get('n', 0)})"
+            )
+            miss = summary.get("seeds_missing") or []
+            if miss:
+                lines.append(f"- **{condition} missing classify metrics for seeds:** {miss}")
+        lines.append("- **Source:** `eval/conditions/{E0,E2}/summary.json`")
+    elif eval_data is not None:
         agg = eval_data.get("aggregate", {})
         lines.append(
             f"- **Macro-F1 (mean ± std):** {float(agg.get('macro_f1_mean', 0)):.4f} "
@@ -197,17 +413,72 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     else:
         lines.append("_No `eval/summary.json` — run `make evaluate`._")
     lines.extend(["", "## Filter", ""])
-    if filter_data is not None and filter_path is not None:
+    if cpu_filter_data:
+        pass_rates = [float(payload.get("pass_rate", 0.0)) for _seed, _path, payload in cpu_filter_data]
+        lines.append(f"- **Filter summaries loaded:** {len(cpu_filter_data)}/{len(cpu_seeds)}")
+        avg = _mean(pass_rates)
+        if avg is not None:
+            lines.append(f"- **Mean pass rate:** {avg:.4f}")
+        for seed, path, payload in cpu_filter_data:
+            route = payload.get("filter_route") or payload.get("filter_name") or "—"
+            lines.append(
+                f"- **Seed {seed}:** pass_rate={float(payload.get('pass_rate', 0)):.4f}, "
+                f"route=`{route}`, source=`{_rel(path, output_root)}`"
+            )
+    elif filter_data is not None and filter_path is not None:
         lines.append(f"- **Pass rate:** {float(filter_data.get('pass_rate', 0)):.4f}")
         lines.append(f"- **Source:** `{_rel(filter_path, output_root)}`")
     else:
         lines.append("_No filter `summary.json` found._")
+    lines.extend(["", "## Quality", ""])
+    if cpu_quality_data:
+        rq3_values = [(payload.get("rq3") or {}).get("supported") for _seed, _path, payload in cpu_quality_data]
+        clip_values = [
+            float((payload.get("clip") or {}).get("mean"))
+            for _seed, _path, payload in cpu_quality_data
+            if (payload.get("clip") or {}).get("mean") is not None
+        ]
+        fid_values = [
+            float((payload.get("fid") or {}).get("real_synthetic"))
+            for _seed, _path, payload in cpu_quality_data
+            if (payload.get("fid") or {}).get("real_synthetic") is not None
+        ]
+        lines.append(f"- **Quality metrics loaded:** {len(cpu_quality_data)}/{len(cpu_seeds)}")
+        lines.append(f"- **RQ3 supported by run:** `{rq3_values}`")
+        clip_avg = _mean(clip_values)
+        if clip_avg is not None:
+            lines.append(f"- **Mean CLIP:** {clip_avg:.4f}")
+        fid_avg = _mean(fid_values)
+        if fid_avg is not None:
+            lines.append(f"- **Mean FID(real, synthetic):** {fid_avg:.4f}")
+        lines.append("- **Source:** `quality/seed_<seed>/vae_only/quality_metrics.json`")
+    elif quality_report_data is not None:
+        rq3 = (quality_report_data.get("rq3") or {}).get("supported")
+        clip_mean = (quality_report_data.get("clip") or {}).get("mean")
+        fid_rs = (quality_report_data.get("fid") or {}).get("real_synthetic")
+        bits = [f"- **RQ3 supported:** `{rq3}`"]
+        if clip_mean is not None:
+            bits.append(f"- **Mean CLIP:** {float(clip_mean):.4f}")
+        if fid_rs is not None:
+            bits.append(f"- **FID(real, synthetic):** {float(fid_rs):.4f}")
+        bits.append(f"- **Source:** `{_rel(quality_report_path, output_root)}`")
+        lines.extend(bits)
+    elif quality_summary_data is not None:
+        latest = quality_summary_data.get("latest_metrics_path", "—")
+        lines.append(f"- **Latest quality summary:** `{latest}`")
+    else:
+        lines.append("_No quality metrics — run `make quality` after `make filter`._")
     lines.extend(["", "## Paper build", ""])
     if paper_data is not None:
         nart = len(paper_data.get("artifacts", []))
         lines.append(f"- **Manifest:** `{_rel(paper_manifest, paper_root)}` ({nart} artifacts)")
         if not paper_data.get("eval_summary_loaded"):
-            lines.append("- _Eval summary was not present at paper build time._")
+            if cpu_submission and cpu_condition_data:
+                lines.append(
+                    "- _CPU condition summaries and `results.csv` were used instead of the legacy aggregate eval summary._"
+                )
+            else:
+                lines.append("- _Eval summary was not present at paper build time._")
     else:
         lines.append("_No `paper/generated/build_manifest.json` — run `make paper`._")
     lines.extend(["", "## Stats rollup", ""])
@@ -385,6 +656,141 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         lines.append(f"- **Manifest:** `{_rel(digest_manifest_p, output_root)}`")
     else:
         lines.append("_No digest manifest — run `make digest` after `make index`._")
+    lines.extend(["", "## Lock", ""])
+    if lock_data is not None:
+        st = lock_data.get("status", "—")
+        lines.append(f"- **Integrity lock:** `{st}` (tail files match ``run_digest.json``)")
+        lines.append(f"- **Manifest:** `{_rel(lock_manifest_p, output_root)}`")
+    else:
+        lines.append("_No lock manifest — run `make lock` after `make digest`._")
+    lines.extend(["", "## Emit", ""])
+    if emit_data is not None:
+        cr = emit_data.get("ci_ready", "—")
+        lines.append(f"- **CI manifest:** `ci_ready={cr}` (post-lock summary)")
+        lines.append(f"- **Manifest:** `{_rel(emit_manifest_p, output_root)}`")
+    else:
+        lines.append("_No emit manifest — run `make emit` after `make lock`._")
+    lines.extend(["", "## Ack", ""])
+    if ack_data is not None:
+        st = ack_data.get("status", "—")
+        lines.append(f"- **Governance ack:** `{st}` (emit was CI-ready)")
+        lines.append(f"- **Manifest:** `{_rel(ack_manifest_p, output_root)}`")
+    else:
+        lines.append("_No ack manifest — run `make ack` after `make emit`._")
+    lines.extend(["", "## Certify", ""])
+    if certify_data is not None:
+        st = certify_data.get("status", "—")
+        lines.append(f"- **Certification:** `{st}` (post-ack stamp)")
+        lines.append(f"- **Manifest:** `{_rel(certify_manifest_p, output_root)}`")
+    else:
+        lines.append("_No certify manifest — run `make certify` after `make ack`._")
+    lines.extend(["", "## Register", ""])
+    if register_data is not None:
+        lines.append(f"- **Certified runs log:** `{_rel(register_jsonl_p, output_root)}` (append-only JSONL)")
+        lines.append(f"- **Manifest:** `{_rel(register_manifest_p, output_root)}`")
+    else:
+        lines.append("_No register manifest — run `make register` after `make certify`._")
+    lines.extend(["", "## Pin", ""])
+    if pin_data is not None:
+        agg = pin_data.get("aggregate_sha256", "—")
+        sh = str(agg)[:16] if agg != "—" else "—"
+        lines.append(f"- **Aggregate SHA-256 (register artifacts):** `{sh}…`")
+        lines.append(f"- **Manifest:** `{_rel(pin_manifest_p, output_root)}`")
+    else:
+        lines.append("_No pin manifest — run `make pin` after `make register`._")
+    lines.extend(["", "## Attest", ""])
+    if attest_data is not None:
+        st = attest_data.get("status", "—")
+        lines.append(f"- **Pin re-check:** `{st}` (register files match ``run_pin.json``)")
+        lines.append(f"- **Manifest:** `{_rel(attest_manifest_p, output_root)}`")
+    else:
+        lines.append("_No attest manifest — run `make attest` after `make pin`._")
+    lines.extend(["", "## Relay", ""])
+    if relay_data is not None:
+        rcr = relay_data.get("register_ci_ready")
+        rcr_s = "true" if rcr is True else ("false" if rcr is False else "—")
+        lines.append(f"- **Register-tail CI:** `register_ci_ready={rcr_s}` (post-attest summary)")
+        lines.append(f"- **Manifest:** `{_rel(relay_manifest_p, output_root)}`")
+    else:
+        lines.append("_No relay manifest — run `make relay` after `make attest`._")
+    lines.extend(["", "## Vouch", ""])
+    if vouch_data is not None:
+        st = vouch_data.get("status", "—")
+        lines.append(f"- **Register-tail ack:** `{st}` (post-relay stamp)")
+        lines.append(f"- **Manifest:** `{_rel(vouch_manifest_p, output_root)}`")
+    else:
+        lines.append("_No vouch manifest — run `make vouch` after `make relay`._")
+    lines.extend(["", "## Ratify", ""])
+    if ratify_data is not None:
+        st = ratify_data.get("status", "—")
+        lines.append(f"- **Register-tail certification:** `{st}` (post-vouch stamp)")
+        lines.append(f"- **Manifest:** `{_rel(ratify_manifest_p, output_root)}`")
+    else:
+        lines.append("_No ratify manifest — run `make ratify` after `make vouch`._")
+    lines.extend(["", "## Enroll", ""])
+    if enroll_data is not None:
+        lines.append(f"- **Ratified-tail log:** `{_rel(enroll_jsonl_p, output_root)}` (append-only JSONL)")
+        lines.append(f"- **Manifest:** `{_rel(enroll_manifest_p, output_root)}`")
+    else:
+        lines.append("_No enroll manifest — run `make enroll` after `make ratify`._")
+    lines.extend(["", "## Moor", ""])
+    if moor_data is not None:
+        agg = moor_data.get("aggregate_sha256", "—")
+        sh = str(agg)[:16] if agg != "—" else "—"
+        lines.append(f"- **Aggregate SHA-256 (enroll artifacts):** `{sh}…`")
+        lines.append(f"- **Manifest:** `{_rel(moor_manifest_p, output_root)}`")
+    else:
+        lines.append("_No moor manifest — run `make moor` after `make enroll`._")
+    lines.extend(["", "## Dock", ""])
+    if dock_data is not None:
+        st = dock_data.get("status", "—")
+        lines.append(f"- **Enroll re-check:** `{st}` (enroll files match ``run_moor.json``)")
+        lines.append(f"- **Manifest:** `{_rel(dock_manifest_p, output_root)}`")
+    else:
+        lines.append("_No dock manifest — run `make dock` after `make moor`._")
+    lines.extend(["", "## Buoy", ""])
+    if buoy_data is not None:
+        etcr = buoy_data.get("enroll_tail_ci_ready")
+        etcr_s = "true" if etcr is True else ("false" if etcr is False else "—")
+        lines.append(f"- **Enroll-tail CI:** `enroll_tail_ci_ready={etcr_s}` (post-dock summary)")
+        lines.append(f"- **Manifest:** `{_rel(buoy_manifest_p, output_root)}`")
+    else:
+        lines.append("_No buoy manifest — run `make buoy` after `make dock`._")
+    lines.extend(["", "## Cleat", ""])
+    if cleat_data is not None:
+        st = cleat_data.get("status", "—")
+        lines.append(f"- **Status:** `{st}` (post-buoy governance stamp)")
+        lines.append(f"- **Manifest:** `{_rel(cleat_manifest_p, output_root)}`")
+    else:
+        lines.append("_No cleat manifest — run `make cleat` after `make buoy`._")
+    lines.extend(["", "## Belay", ""])
+    if belay_data is not None:
+        st = belay_data.get("status", "—")
+        lines.append(f"- **Status:** `{st}` (enroll-tail ratification after cleat)")
+        lines.append(f"- **Manifest:** `{_rel(belay_manifest_p, output_root)}`")
+    else:
+        lines.append("_No belay manifest — run `make belay` after `make cleat`._")
+    lines.extend(["", "## Warp", ""])
+    if warp_data is not None:
+        lines.append(f"- **Belayed-tail log:** `{_rel(warp_jsonl_p, output_root)}` (append-only JSONL)")
+        lines.append(f"- **Manifest:** `{_rel(warp_manifest_p, output_root)}`")
+    else:
+        lines.append("_No warp manifest — run `make warp` after `make belay`._")
+    lines.extend(["", "## Haul", ""])
+    if haul_data is not None:
+        agg = haul_data.get("aggregate_sha256", "—")
+        sh = str(agg)[:16] if agg != "—" else "—"
+        lines.append(f"- **Aggregate SHA-256 (warp artifacts):** `{sh}…`")
+        lines.append(f"- **Manifest:** `{_rel(haul_manifest_p, output_root)}`")
+    else:
+        lines.append("_No haul manifest — run `make haul` after `make warp`._")
+    lines.extend(["", "## Reeve", ""])
+    if reeve_data is not None:
+        st = reeve_data.get("status", "—")
+        lines.append(f"- **Warp re-check:** `{st}` (warp files match ``run_haul.json``)")
+        lines.append(f"- **Manifest:** `{_rel(reeve_manifest_p, output_root)}`")
+    else:
+        lines.append("_No reeve manifest — run `make reeve` after `make haul`._")
     lines.extend(
         [
             "",
@@ -403,11 +809,29 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     machine = {
         "generated_at_utc": now,
         "config_seed": cfg.get("seed"),
+        "cpu_submission": cpu_submission,
         "eval_summary_path": str(eval_path) if eval_data is not None else None,
+        "condition_summary_paths": {
+            condition: str(output_root / "eval" / "conditions" / condition / "summary.json")
+            for condition in sorted(cpu_condition_data)
+        },
         "filter_summary_path": str(filter_path) if filter_path is not None else None,
+        "filter_summary_paths": [str(path) for _seed, path, _payload in cpu_filter_data],
         "paper_manifest_path": str(paper_manifest) if paper_data is not None else None,
         "run_manifest_path": str(run_manifest) if run_data is not None else None,
-        "eval_summary_loaded": eval_data is not None,
+        "eval_summary_loaded": eval_data is not None or bool(cpu_condition_data),
+        "quality_metrics_path": str(quality_report_path) if quality_report_data is not None else None,
+        "quality_metrics_paths": [str(path) for _seed, path, _payload in cpu_quality_data],
+        "quality_summary_path": str(quality_summary) if quality_summary_data is not None else None,
+        "rq3_supported": (
+            [(payload.get("rq3") or {}).get("supported") for _seed, _path, payload in cpu_quality_data]
+            if cpu_quality_data
+            else (
+                (quality_report_data.get("rq3") or {}).get("supported")
+                if isinstance(quality_report_data, dict)
+                else None
+            )
+        ),
         "stats_json_path": str(stats_json) if stats_data is not None else None,
         "results_csv_path": str(results_csv) if results_csv.is_file() else None,
         "figures_manifest_path": str(figs_manifest) if figs_data is not None else None,
@@ -431,6 +855,50 @@ def run_report_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "finish_manifest_path": str(finish_manifest_p) if finish_data is not None else None,
         "index_manifest_path": str(index_manifest_p) if index_data is not None else None,
         "digest_manifest_path": str(digest_manifest_p) if digest_data is not None else None,
+        "lock_manifest_path": str(lock_manifest_p) if lock_data is not None else None,
+        "emit_manifest_path": str(emit_manifest_p) if emit_data is not None else None,
+        "ack_manifest_path": str(ack_manifest_p) if ack_data is not None else None,
+        "certify_manifest_path": str(certify_manifest_p) if certify_data is not None else None,
+        "register_manifest_path": str(register_manifest_p) if register_data is not None else None,
+        "register_jsonl_path": str(register_jsonl_p) if register_data is not None else None,
+        "pin_manifest_path": str(pin_manifest_p) if pin_data is not None else None,
+        "pin_aggregate_sha256": pin_data.get("aggregate_sha256") if isinstance(pin_data, dict) else None,
+        "attest_manifest_path": str(attest_manifest_p) if attest_data is not None else None,
+        "attest_status": attest_data.get("status") if isinstance(attest_data, dict) else None,
+        "relay_manifest_path": str(relay_manifest_p) if relay_data is not None else None,
+        "register_ci_ready": relay_data.get("register_ci_ready")
+        if isinstance(relay_data, dict)
+        else None,
+        "vouch_manifest_path": str(vouch_manifest_p) if vouch_data is not None else None,
+        "vouch_status": vouch_data.get("status") if isinstance(vouch_data, dict) else None,
+        "ratify_manifest_path": str(ratify_manifest_p) if ratify_data is not None else None,
+        "ratify_status": ratify_data.get("status") if isinstance(ratify_data, dict) else None,
+        "enroll_manifest_path": str(enroll_manifest_p) if enroll_data is not None else None,
+        "enroll_jsonl_path": str(enroll_jsonl_p) if enroll_data is not None else None,
+        "moor_manifest_path": str(moor_manifest_p) if moor_data is not None else None,
+        "moor_aggregate_sha256": moor_data.get("aggregate_sha256") if isinstance(moor_data, dict) else None,
+        "dock_manifest_path": str(dock_manifest_p) if dock_data is not None else None,
+        "dock_status": dock_data.get("status") if isinstance(dock_data, dict) else None,
+        "buoy_manifest_path": str(buoy_manifest_p) if buoy_data is not None else None,
+        "enroll_tail_ci_ready": buoy_data.get("enroll_tail_ci_ready")
+        if isinstance(buoy_data, dict)
+        else None,
+        "cleat_manifest_path": str(cleat_manifest_p) if cleat_data is not None else None,
+        "cleat_status": cleat_data.get("status") if isinstance(cleat_data, dict) else None,
+        "cleat_enroll_tail_ci_ready": cleat_data.get("enroll_tail_ci_ready")
+        if isinstance(cleat_data, dict)
+        else None,
+        "belay_manifest_path": str(belay_manifest_p) if belay_data is not None else None,
+        "belay_status": belay_data.get("status") if isinstance(belay_data, dict) else None,
+        "belay_enroll_tail_ci_ready": belay_data.get("enroll_tail_ci_ready")
+        if isinstance(belay_data, dict)
+        else None,
+        "warp_manifest_path": str(warp_manifest_p) if warp_data is not None else None,
+        "warp_jsonl_path": str(warp_jsonl_p) if warp_data is not None else None,
+        "haul_manifest_path": str(haul_manifest_p) if haul_data is not None else None,
+        "haul_aggregate_sha256": haul_data.get("aggregate_sha256") if isinstance(haul_data, dict) else None,
+        "reeve_manifest_path": str(reeve_manifest_p) if reeve_data is not None else None,
+        "reeve_status": reeve_data.get("status") if isinstance(reeve_data, dict) else None,
     }
     summary_path = report_dir / "summary.json"
     summary_path.write_text(json.dumps(machine, indent=2, sort_keys=True), encoding="utf-8")

@@ -57,3 +57,35 @@ def test_run_report_stage_writes_index_and_summary(tmp_path: Path) -> None:
     assert sm["filter_summary_path"] is not None
     assert sm["paper_manifest_path"] is not None
     assert sm["run_manifest_path"] is not None
+
+
+def test_run_report_stage_uses_latest_quality_summary(tmp_path: Path) -> None:
+    out = tmp_path / "outputs"
+    (out / "quality").mkdir(parents=True)
+    latest_metrics_path = out / "quality" / "seed_42" / "vae_only" / "quality_metrics.json"
+    latest = {
+        "seed": 42,
+        "mode": "vae_only",
+        "rq3": {"supported": True},
+        "clip": {"mean": 0.31},
+        "fid": {"real_synthetic": 12.5},
+    }
+    (out / "quality" / "summary.json").write_text(
+        json.dumps({"latest": latest, "latest_metrics_path": latest_metrics_path.as_posix()}),
+        encoding="utf-8",
+    )
+
+    cfg = {
+        "paths": {"output_root": str(out), "paper_root": str(tmp_path / "paper")},
+        "report": {"dry_run": False},
+        "quality": {"seed": 123, "mode": "diffusion"},
+        "experiment": {"mvp_seeds": [42], "tier": "tier0"},
+        "seed": 123,
+    }
+    result = run_report_stage(cfg)
+
+    idx = Path(result["index_path"]).read_text(encoding="utf-8")
+    assert "RQ3 supported:** `True`" in idx
+    sm = json.loads(Path(result["summary_path"]).read_text(encoding="utf-8"))
+    assert sm["rq3_supported"] is True
+    assert sm["quality_metrics_path"] == latest_metrics_path.as_posix()

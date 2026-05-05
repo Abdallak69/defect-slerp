@@ -7,14 +7,23 @@ from pathlib import Path
 
 from defectslerp.augmentation.filters import MissingFilterDependencyError
 from defectslerp.diffusion.lora import MissingDiffusionDependencyError
+from defectslerp.orchestration.ack_stage import run_ack_stage
 from defectslerp.orchestration.archive_stage import run_archive_stage
+from defectslerp.orchestration.attest_stage import run_attest_stage
+from defectslerp.orchestration.belay_stage import run_belay_stage
 from defectslerp.orchestration.bundle_stage import run_bundle_stage
+from defectslerp.orchestration.buoy_stage import run_buoy_stage
+from defectslerp.orchestration.certify_stage import run_certify_stage
 from defectslerp.orchestration.classify_stage import run_classify_stage
+from defectslerp.orchestration.cleat_stage import run_cleat_stage
 from defectslerp.orchestration.closeout_stage import run_closeout_stage
 from defectslerp.orchestration.complete_stage import run_complete_stage
 from defectslerp.orchestration.config import load_config, set_all_seeds
 from defectslerp.orchestration.data_stage import run_data_stage
 from defectslerp.orchestration.digest_stage import run_digest_stage
+from defectslerp.orchestration.dock_stage import run_dock_stage
+from defectslerp.orchestration.emit_stage import run_emit_stage
+from defectslerp.orchestration.enroll_stage import run_enroll_stage
 from defectslerp.orchestration.evaluate_stage import run_evaluate_stage
 from defectslerp.orchestration.export_stage import run_export_stage
 from defectslerp.orchestration.figures_stage import run_figures_stage
@@ -33,26 +42,38 @@ from defectslerp.orchestration.generate_stage import (
     run_generate_stage,
 )
 from defectslerp.orchestration.handoff_stage import run_handoff_stage
+from defectslerp.orchestration.haul_stage import run_haul_stage
 from defectslerp.orchestration.index_stage import run_index_stage
 from defectslerp.orchestration.ledger_stage import run_ledger_stage
+from defectslerp.orchestration.lock_stage import run_lock_stage
 from defectslerp.orchestration.lora_stage import (
     ModelAccessError,
     dependency_error_message,
     run_lora_stage,
 )
 from defectslerp.orchestration.manifest import write_manifest
+from defectslerp.orchestration.moor_stage import run_moor_stage
 from defectslerp.orchestration.pack_stage import run_pack_stage
 from defectslerp.orchestration.paper_stage import run_paper_stage
+from defectslerp.orchestration.pin_stage import run_pin_stage
 from defectslerp.orchestration.pipeline_stage import PipelineError, run_pipeline_stage
 from defectslerp.orchestration.provenance_stage import run_provenance_stage
 from defectslerp.orchestration.publish_stage import run_publish_stage
+from defectslerp.orchestration.quality_stage import run_quality_stage
+from defectslerp.orchestration.ratify_stage import run_ratify_stage
 from defectslerp.orchestration.receipt_stage import run_receipt_stage
+from defectslerp.orchestration.reeve_stage import run_reeve_stage
+from defectslerp.orchestration.register_stage import run_register_stage
+from defectslerp.orchestration.relay_stage import run_relay_stage
 from defectslerp.orchestration.release_stage import run_release_stage
 from defectslerp.orchestration.report_stage import run_report_stage
 from defectslerp.orchestration.seal_stage import run_seal_stage
 from defectslerp.orchestration.snapshot_stage import run_snapshot_stage
 from defectslerp.orchestration.stats_stage import run_stats_stage
+from defectslerp.orchestration.tier0_stage import run_tier0_stage
 from defectslerp.orchestration.verify_stage import run_verify_stage
+from defectslerp.orchestration.vouch_stage import run_vouch_stage
+from defectslerp.orchestration.warp_stage import run_warp_stage
 from defectslerp.orchestration.witness_stage import run_witness_stage
 
 STAGES = (
@@ -60,8 +81,10 @@ STAGES = (
     "lora",
     "generate",
     "filter",
+    "quality",
     "classify",
     "evaluate",
+    "tier0",
     "paper",
     "report",
     "stats",
@@ -86,17 +109,32 @@ STAGES = (
     "finish",
     "index",
     "digest",
+    "lock",
+    "emit",
+    "ack",
+    "certify",
+    "register",
+    "pin",
+    "attest",
+    "relay",
+    "vouch",
+    "ratify",
+    "enroll",
+    "moor",
+    "dock",
+    "buoy",
+    "cleat",
+    "belay",
+    "warp",
+    "haul",
+    "reeve",
     "pipeline",
     "smoke",
 )
 
 
 def run_stage(stage: str, config_path: Path) -> None:
-    """Dispatch one pipeline stage.
-
-    The stage implementations are intentionally stubbed so each module can be
-    filled in without changing the external workflow.
-    """
+    """Dispatch one pipeline stage."""
     cfg = load_config(config_path)
     set_all_seeds(int(cfg.get("seed", 42)))
     output_root = Path(cfg.get("paths", {}).get("output_root", "outputs"))
@@ -201,6 +239,45 @@ def run_stage(stage: str, config_path: Path) -> None:
             if result.get("missing_seeds"):
                 print(f"- Warning: missing classify outputs for seeds {result['missing_seeds']}")
             print(f"- Summary: {result['summary_path']}")
+        return
+
+    if stage == "tier0":
+        try:
+            result = run_tier0_stage(cfg)
+        except (FileNotFoundError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Tier-0 stage complete.")
+        if result.get("dry_run"):
+            print(f"- Conditions: {', '.join(result['conditions'])}")
+            print(f"- Seeds: {result['seeds']}")
+            print(f"- Planned classify runs: {len(result['planned'])}")
+            print("- (dry run; no training/evaluation)")
+        else:
+            print(f"- Classify runs: {result['n_classify_runs']}")
+            print(f"- Evaluate summaries: {result['n_evaluate_runs']}")
+            print(f"- Eval conditions root: {result['eval_conditions_root']}")
+        return
+
+    if stage == "quality":
+        try:
+            result = run_quality_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Quality stage complete.")
+        if result.get("dry_run"):
+            print(f"- Seed/mode: {result['seed']}/{result['mode']}")
+            print(f"- Real/synthetic found: {result['real_images_found']}/{result['synthetic_images_found']}")
+            print(f"- Metrics (planned): {result['metrics_path']}")
+            print("- (dry run; no metrics written)")
+        else:
+            print(f"- Seed/mode: {result['seed']}/{result['mode']}")
+            print(f"- Real/synthetic scored: {result['n_real']}/{result['n_synthetic']}")
+            print(f"- RQ3 supported: {result['rq3_supported']}")
+            print(f"- Metrics: {result['metrics_path']}")
         return
 
     if stage == "paper":
@@ -354,7 +431,7 @@ def run_stage(stage: str, config_path: Path) -> None:
             print("- (dry run; no file written)")
         else:
             print(f"- Stamp: {result['stamp_path']}")
-            print(f"- Artifacts present: {result['n_artifacts_present']}/11")
+            print(f"- Artifacts present: {result['n_artifacts_present']}/{result['n_artifacts_total']}")
             if result.get("verify_pass") is not None:
                 print(f"- Verify pass: {result['verify_pass']}")
             print(f"- Ledger rows: {result['ledger_rows']}")
@@ -597,6 +674,338 @@ def run_stage(stage: str, config_path: Path) -> None:
             print(f"- Manifest: {result['manifest_path']}")
         return
 
+    if stage == "lock":
+        try:
+            result = run_lock_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Lock stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Digest manifest: {result['digest_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "emit":
+        try:
+            result = run_emit_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Emit stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Lock manifest: {result['lock_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- CI ready: {result.get('ci_ready')}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "ack":
+        try:
+            result = run_ack_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Ack stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Emit manifest: {result['emit_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "certify":
+        try:
+            result = run_certify_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Certify stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Ack manifest: {result['ack_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "register":
+        try:
+            result = run_register_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Register stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- JSONL (planned): {result['jsonl_path']}")
+            print(f"- Certify manifest: {result['certify_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- JSONL: {result['jsonl_path']}")
+        return
+
+    if stage == "pin":
+        try:
+            result = run_pin_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Pin stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            for k, p in (result.get("targets") or {}).items():
+                print(f"- {k}: {p}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Aggregate SHA-256: {result['aggregate_sha256']}")
+        return
+
+    if stage == "attest":
+        try:
+            result = run_attest_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Attest stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Pin manifest: {result['pin_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+        return
+
+    if stage == "relay":
+        try:
+            result = run_relay_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Relay stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Attest manifest: {result['attest_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+            print(f"- register_ci_ready: {result.get('register_ci_ready')}")
+        return
+
+    if stage == "vouch":
+        try:
+            result = run_vouch_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Vouch stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Relay manifest: {result['relay_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+        return
+
+    if stage == "ratify":
+        try:
+            result = run_ratify_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Ratify stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Vouch manifest: {result['vouch_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "enroll":
+        try:
+            result = run_enroll_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Enroll stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- JSONL (planned): {result['jsonl_path']}")
+            print(f"- Ratify manifest: {result['ratify_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- JSONL: {result['jsonl_path']}")
+        return
+
+    if stage == "moor":
+        try:
+            result = run_moor_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Moor stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            for k, p in (result.get("targets") or {}).items():
+                print(f"- {k}: {p}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Aggregate SHA-256: {result['aggregate_sha256']}")
+        return
+
+    if stage == "dock":
+        try:
+            result = run_dock_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Dock stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Moor manifest: {result['moor_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+        return
+
+    if stage == "buoy":
+        try:
+            result = run_buoy_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Buoy stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Dock manifest: {result['dock_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+            print(f"- enroll_tail_ci_ready: {result.get('enroll_tail_ci_ready')}")
+        return
+
+    if stage == "cleat":
+        try:
+            result = run_cleat_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Cleat stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Buoy manifest: {result['buoy_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+        return
+
+    if stage == "belay":
+        try:
+            result = run_belay_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Belay stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Cleat manifest: {result['cleat_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Status: {result['status']}")
+            print(f"- Manifest: {result['manifest_path']}")
+        return
+
+    if stage == "warp":
+        try:
+            result = run_warp_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Warp stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- JSONL (planned): {result['jsonl_path']}")
+            print(f"- Belay manifest: {result['belay_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- JSONL: {result['jsonl_path']}")
+        return
+
+    if stage == "haul":
+        try:
+            result = run_haul_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Haul stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            for k, p in (result.get("targets") or {}).items():
+                print(f"- {k}: {p}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Aggregate SHA-256: {result['aggregate_sha256']}")
+        return
+
+    if stage == "reeve":
+        try:
+            result = run_reeve_stage(cfg)
+        except FileNotFoundError as exc:
+            raise SystemExit(str(exc)) from exc
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print("Reeve stage complete.")
+        if result.get("dry_run"):
+            print(f"- Manifest (planned): {result['manifest_path']}")
+            print(f"- Haul manifest: {result['haul_manifest_path']}")
+            print("- (dry run; no file written)")
+        else:
+            print(f"- Manifest: {result['manifest_path']}")
+            print(f"- Status: {result['status']}")
+        return
+
     if stage == "pipeline":
         try:
             result = run_pipeline_stage(cfg)
@@ -612,8 +1021,7 @@ def run_stage(stage: str, config_path: Path) -> None:
             print(f"- Stages executed: {', '.join(result['stages_run'])}")
         return
 
-    print(f"Stage '{stage}' is scaffolded but not implemented yet.")
-    print("Fill the corresponding module, then wire it into defectslerp.orchestration.cli.run_stage.")
+    raise SystemExit(f"Stage '{stage}' is registered but has no dispatch branch.")
 
 
 def build_parser() -> argparse.ArgumentParser:

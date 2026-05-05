@@ -68,6 +68,8 @@ filtering:
 classifier:
   arch: resnet18
   dry_run: false
+  condition:
+  synthetic_per_class: 20
   device: auto
   num_workers: 0
   epochs: 50
@@ -81,7 +83,30 @@ classifier:
 
 evaluation:
   dry_run: false
+  condition:
   seeds:
+
+tier0:
+  dry_run: false
+
+quality:
+  dry_run: false
+  seed:
+  mode:
+  synthetic_source: filtered_accepted
+  real_split: train
+  compute_fid: true
+  compute_kid: true
+  compute_clip: true
+  fid_mode: clean
+  fid_num_workers: 0
+  fid_floor_multiplier: 1.5
+  min_real_floor_images: 4
+  clip_model: openai/clip-vit-base-patch32
+  clip_prompt: "a defective bottle"
+  clip_batch_size: 8
+  clip_threshold: 0.25
+  device: auto
 
 paper:
   dry_run: false
@@ -245,6 +270,175 @@ digest:
   manifest_filename: run_digest.json
   require_index_manifest: true
   allow_missing: false
+
+lock:
+  dry_run: false
+  out_dir: lock
+  manifest_filename: run_lock.json
+  require_digest_manifest: true
+  verify_aggregate: true
+  verify_per_file_hashes: true
+
+emit:
+  dry_run: false
+  out_dir: emit
+  manifest_filename: run_emit.json
+  require_lock_manifest: true
+  require_lock_status_match: true
+  expected_lock_status: locked
+
+ack:
+  dry_run: false
+  out_dir: ack
+  manifest_filename: run_ack.json
+  require_emit_manifest: true
+  require_emit_status_match: true
+  expected_emit_status: emitted
+  require_ci_ready: true
+
+certify:
+  dry_run: false
+  out_dir: certify
+  manifest_filename: run_certify.json
+  require_ack_manifest: true
+  require_ack_status_match: true
+  expected_ack_status: acknowledged
+  require_ci_ready: true
+
+register:
+  dry_run: false
+  out_dir: register
+  manifest_filename: run_register.json
+  jsonl_filename: certified_runs.jsonl
+  require_certify_manifest: true
+  require_certify_status_match: true
+  expected_certify_status: certified
+
+pin:
+  dry_run: false
+  out_dir: pin
+  manifest_filename: run_pin.json
+  require_register_manifest: true
+  require_line_appended: true
+  require_register_jsonl: true
+  require_jsonl_nonempty: true
+
+attest:
+  dry_run: false
+  out_dir: attest
+  manifest_filename: run_attest.json
+  require_pin_manifest: true
+  require_pin_status_match: true
+  verify_aggregate: true
+  verify_per_file_hashes: true
+
+relay:
+  dry_run: false
+  out_dir: relay
+  manifest_filename: run_relay.json
+  require_attest_manifest: true
+  require_attest_status_match: true
+  expected_attest_status: attested
+
+vouch:
+  dry_run: false
+  out_dir: vouch
+  manifest_filename: run_vouch.json
+  require_relay_manifest: true
+  require_relay_status_match: true
+  expected_relay_status: relayed
+  require_register_ci_ready: true
+
+ratify:
+  dry_run: false
+  out_dir: ratify
+  manifest_filename: run_ratify.json
+  require_vouch_manifest: true
+  require_vouch_status_match: true
+  expected_vouch_status: vouched
+  require_register_ci_ready: true
+
+enroll:
+  dry_run: false
+  out_dir: enroll
+  manifest_filename: run_enroll.json
+  jsonl_filename: ratified_tail_runs.jsonl
+  require_ratify_manifest: true
+  require_ratify_status_match: true
+  expected_ratify_status: ratified
+  require_register_ci_ready: true
+
+moor:
+  dry_run: false
+  out_dir: moor
+  manifest_filename: run_moor.json
+  require_enroll_manifest: true
+  require_line_appended: true
+  require_enroll_jsonl: true
+  require_jsonl_nonempty: true
+
+dock:
+  dry_run: false
+  out_dir: dock
+  manifest_filename: run_dock.json
+  require_moor_manifest: true
+  require_moor_status_match: true
+  verify_aggregate: true
+  verify_per_file_hashes: true
+
+buoy:
+  dry_run: false
+  out_dir: buoy
+  manifest_filename: run_buoy.json
+  require_dock_manifest: true
+  require_dock_status_match: true
+  expected_dock_status: docked
+
+cleat:
+  dry_run: false
+  out_dir: cleat
+  manifest_filename: run_cleat.json
+  require_buoy_manifest: true
+  require_buoy_status_match: true
+  expected_buoy_status: buoyed
+  require_enroll_tail_ci_ready: true
+
+belay:
+  dry_run: false
+  out_dir: belay
+  manifest_filename: run_belay.json
+  require_cleat_manifest: true
+  require_cleat_status_match: true
+  expected_cleat_status: cleated
+  require_enroll_tail_ci_ready: true
+
+warp:
+  dry_run: false
+  out_dir: warp
+  manifest_filename: run_warp.json
+  jsonl_filename: belayed_tail_runs.jsonl
+  require_belay_manifest: true
+  require_belay_status_match: true
+  expected_belay_status: belayed
+  require_enroll_tail_ci_ready: true
+
+haul:
+  dry_run: false
+  out_dir: haul
+  manifest_filename: run_haul.json
+  require_warp_manifest: true
+  require_line_appended: true
+  require_warp_jsonl: true
+  require_jsonl_nonempty: true
+
+reeve:
+  dry_run: false
+  out_dir: reeve
+  manifest_filename: run_reeve.json
+  require_haul_manifest: true
+  require_haul_status_match: true
+  verify_aggregate: true
+  verify_per_file_hashes: true
 
 pipeline:
   dry_run: false

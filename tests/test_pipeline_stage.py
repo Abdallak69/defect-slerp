@@ -24,7 +24,7 @@ def test_pipeline_unknown_stage_raises() -> None:
 
 def test_pipeline_default_order() -> None:
     assert DEFAULT_STAGE_ORDER[0] == "data"
-    assert DEFAULT_STAGE_ORDER[-1] == "digest"
+    assert DEFAULT_STAGE_ORDER[-1] == "reeve"
 
 
 def test_pipeline_error_wraps_exception(monkeypatch: pytest.MonkeyPatch) -> None:

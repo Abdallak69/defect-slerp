@@ -1,0 +1,146 @@
+seed: 42
+
+paths:
+  data_root: data
+  checkpoint_root: checkpoints
+  output_root: outputs
+  paper_root: paper
+
+data:
+  category: bottle
+  auto_download: true
+  resolution_diffusion: 512
+  resolution_classifier: 224
+  k_shot: 5
+  val_per_class: 3
+  seeds: [42, 123, 2024]
+
+diffusion:
+  base_model: Manojb/stable-diffusion-2-1-base
+  device: cpu
+  seed: 42
+  dry_run: true
+  dry_run_steps: 1
+  precision: fp32
+
+interpolation:
+  mode: vae_only
+  alphas: [0.2, 0.4, 0.6, 0.8]
+  t_strength: 350
+  guidance_scale: 7.5
+  num_inference_steps: 50
+
+generate:
+  dry_run: false
+  max_pairs:
+  max_pairs_per_class: 6
+  negative_prompt: ""
+  lora_checkpoint:
+
+filtering:
+  dry_run: false
+  device: cpu
+  clip_model: openai/clip-vit-base-patch32
+  clip_batch_size: 8
+  clip_threshold: 0.22
+  clip_margin: 0.02
+  defect_prob_threshold: 0.5
+  min_pass_rate: 0.30
+  primary: per_seed_kshot
+  fallback: patchcore_bank
+  binary_epochs: 3
+  binary_batch_size: 16
+  binary_num_workers: 0
+  patchcore_resolution: 128
+  patchcore_lower_percentile: 95.0
+
+classifier:
+  arch: resnet18
+  dry_run: false
+  condition:
+  synthetic_per_class: 20
+  device: cpu
+  num_workers: 0
+  epochs: 50
+  batch_size: 16
+  lr_head: 1.0e-2
+  lr_backbone: 1.0e-3
+  weight_decay: 5.0e-4
+  label_smoothing: 0.1
+  early_stop_patience: 10
+  dropout: 0.5
+
+evaluation:
+  dry_run: false
+  condition:
+  seeds:
+
+tier0:
+  dry_run: false
+
+quality:
+  dry_run: false
+  seed:
+  mode: vae_only
+  synthetic_source: filtered_accepted
+  real_split: train
+  compute_fid: true
+  compute_kid: true
+  compute_clip: true
+  fid_mode: clean
+  fid_num_workers: 0
+  fid_floor_multiplier: 1.5
+  min_real_floor_images: 4
+  clip_model: openai/clip-vit-base-patch32
+  clip_prompt: "a defective bottle"
+  clip_batch_size: 8
+  clip_threshold: 0.25
+  device: cpu
+
+paper:
+  dry_run: false
+
+report:
+  dry_run: false
+
+stats:
+  dry_run: false
+  primary_condition: cpu_fallback
+  pairs:
+    - high: E2
+      baseline: E0
+      threshold_key: rq1_threshold_pp
+
+figures:
+  dry_run: false
+  macro_f1_chart_filename: macro_f1_by_condition.png
+
+bundle:
+  dry_run: false
+  copy: false
+  fail_on_missing: false
+  out_dir: bundle
+
+verify:
+  dry_run: false
+  strict: true
+  cpu_submission: true
+  expect_eval_aggregate: false
+  expect_no_missing_seeds: true
+  out_dir: verify
+
+complete:
+  dry_run: false
+  out_dir: complete
+
+experiment:
+  tier: tier0
+  submission_mode: cpu_fallback
+  conditions: [E0, E2]
+  target_conditions: [E0, E2]
+  stretch_conditions: [E0, E1, E2, E3, E4]
+  mvp_seeds: [42, 123, 2024]
+  target_seeds: [42, 123, 2024]
+  stretch_seeds: [7, 42, 99, 123, 2024, 31337]
+  rq1_threshold_pp: 5.0
+  rq2_threshold_pp: 2.0

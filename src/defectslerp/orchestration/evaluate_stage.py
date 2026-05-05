@@ -23,8 +23,18 @@ def resolve_evaluation_seeds(cfg: dict[str, Any]) -> list[int]:
     return [int(s) for s in ev["seeds"]]
 
 
+def active_evaluation_condition(cfg: dict[str, Any]) -> str | None:
+    ev = _eval_cfg(cfg)
+    exp = cfg.get("experiment", {})
+    raw = ev.get("condition") or exp.get("active_condition")
+    return str(raw).upper() if raw else None
+
+
 def classify_metrics_path(cfg: dict[str, Any], seed: int) -> Path:
     root = Path(cfg.get("paths", {}).get("output_root", "outputs"))
+    condition = active_evaluation_condition(cfg)
+    if condition:
+        return root / "classify" / "conditions" / condition / f"seed_{seed}" / "metrics.json"
     return root / "classify" / f"seed_{seed}" / "metrics.json"
 
 
@@ -45,7 +55,8 @@ def extract_seed_result(metrics_payload: dict[str, Any]) -> dict[str, Any]:
 def run_evaluate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     """Load per-seed ``outputs/classify/seed_*/metrics.json`` and aggregate test scores."""
     output_root = Path(cfg.get("paths", {}).get("output_root", "outputs"))
-    out_dir = output_root / "eval"
+    condition = active_evaluation_condition(cfg)
+    out_dir = output_root / "eval" / "conditions" / condition if condition else output_root / "eval"
     seeds = resolve_evaluation_seeds(cfg)
     exp = cfg.get("experiment", {})
 
@@ -78,6 +89,7 @@ def run_evaluate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
 
     summary = {
         "tier": exp.get("tier", "tier0"),
+        "condition": condition,
         "conditions_target": exp.get("conditions", []),
         "seeds_requested": seeds,
         "seeds_loaded": [r["seed"] for r in loaded],
@@ -100,6 +112,7 @@ def run_evaluate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "dry_run": False,
         "out_dir": out_dir.as_posix(),
         "summary_path": out_path.as_posix(),
+        "condition": condition,
         "n_seeds": aggregated["n"],
         "macro_f1_mean": aggregated["macro_f1_mean"],
         "macro_f1_std": aggregated["macro_f1_std"],

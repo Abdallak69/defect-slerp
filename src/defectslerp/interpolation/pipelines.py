@@ -125,7 +125,12 @@ def diffusion_mix_then_denoise(
     t0 = timesteps[start_idx]
 
     dtype = z_clean.dtype
-    noise = torch.randn_like(z_clean, generator=generator, device=z_clean.device, dtype=dtype)
+    noise = torch.randn(
+        z_clean.shape,
+        generator=generator,
+        device=z_clean.device,
+        dtype=dtype,
+    )
     t0_batch = t0.expand(z_clean.shape[0]).to(device=z_clean.device, dtype=torch.long)
     z_t = scheduler.add_noise(z_clean, noise, t0_batch)
 
@@ -208,7 +213,11 @@ def interpolate_pair_diffusion(
 def _sanitize_pair_dirname(path_a: Path, path_b: Path) -> str:
     safe_a = re.sub(r"[^a-zA-Z0-9_.-]+", "_", path_a.stem)[:40]
     safe_b = re.sub(r"[^a-zA-Z0-9_.-]+", "_", path_b.stem)[:40]
-    return f"{safe_a}__{safe_b}"
+    class_prefix = ""
+    if path_a.parent.name == path_b.parent.name:
+        safe_class = re.sub(r"[^a-zA-Z0-9_.-]+", "_", path_a.parent.name)[:40]
+        class_prefix = f"{safe_class}_"
+    return f"{class_prefix}{safe_a}__{safe_b}"
 
 
 def tensor_chw_to_pil(image_01: torch.Tensor) -> Image.Image:
@@ -244,7 +253,9 @@ def generate_interpolation_grid(
             img_a = _load_sd_tensor(path_a, resolution, device, dtype)
             img_b = _load_sd_tensor(path_b, resolution, device, dtype)
             vae.to(device)
-            stacks = interpolate_pair_vae_only(img_a, img_b, alphas, vae)
+            vae.eval()
+            with torch.no_grad():
+                stacks = interpolate_pair_vae_only(img_a, img_b, alphas, vae)
             for alpha, stack in zip(alphas, stacks, strict=True):
                 label = f"{alpha:.2f}".replace(".", "p")
                 tensor_chw_to_pil(stack).save(sub / f"alpha_{label}.png")

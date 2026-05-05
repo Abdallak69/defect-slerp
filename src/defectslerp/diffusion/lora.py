@@ -91,6 +91,23 @@ def require_diffusion_dependencies() -> dict[str, Any]:
     }
 
 
+def require_vae_dependencies() -> dict[str, Any]:
+    """Import only the dependencies needed for CPU VAE-only SLERP generation."""
+    try:
+        import torch
+        from diffusers import AutoencoderKL
+    except ImportError as exc:  # pragma: no cover - environment dependent
+        raise MissingDiffusionDependencyError(
+            "VAE-only generation requires the CPU extras. Install them with "
+            "`pip install -r requirements.txt` or `pip install -e '.[cpu]'`."
+        ) from exc
+
+    return {
+        "torch": torch,
+        "AutoencoderKL": AutoencoderKL,
+    }
+
+
 def torch_dtype_for_precision(torch: Any, precision: str, device: str) -> Any:
     """Choose a safe dtype for the requested precision and device."""
     if precision == "fp16" and device == "cuda":
@@ -254,7 +271,17 @@ def save_lora_checkpoint(unet: Any, output_dir: Path, step: int) -> None:
     """Save LoRA adapter weights and training state."""
     checkpoint_dir = output_dir / f"step_{step:06d}"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    unet.save_pretrained(checkpoint_dir)
+    try:
+        from diffusers import StableDiffusionPipeline
+        from peft import get_peft_model_state_dict
+
+        StableDiffusionPipeline.save_lora_weights(
+            checkpoint_dir,
+            unet_lora_layers=get_peft_model_state_dict(unet),
+            safe_serialization=True,
+        )
+    except ImportError:  # pragma: no cover - dependency fallback
+        unet.save_pretrained(checkpoint_dir)
 
 
 def load_lora_checkpoint(
@@ -278,7 +305,10 @@ def load_lora_checkpoint(
     if token is not None:
         kwargs["token"] = token
     pipeline = deps["StableDiffusionPipeline"].from_pretrained(base_model, **kwargs)
-    pipeline.load_lora_weights(path)
+    try:
+        pipeline.load_lora_weights(path, prefix=None)
+    except TypeError:  # pragma: no cover - older diffusers without prefix kwarg
+        pipeline.load_lora_weights(path)
     return pipeline
 
 

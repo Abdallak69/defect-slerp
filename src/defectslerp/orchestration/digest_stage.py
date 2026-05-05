@@ -53,6 +53,38 @@ def _index_paths(cfg: dict[str, Any]) -> tuple[Path, Path]:
     return root / man, root / jl
 
 
+def compute_tail_fingerprint(cfg: dict[str, Any]) -> tuple[str, dict[str, Any], list[str]]:
+    """SHA-256 per tail file plus canonical aggregate (same rules as ``run_digest_stage``)."""
+    witness_p = _witness_manifest_path(cfg)
+    finish_p = _finish_manifest_path(cfg)
+    index_man_p, index_jsonl_p = _index_paths(cfg)
+    targets: dict[str, Path] = {
+        "witness_manifest": witness_p,
+        "finish_manifest": finish_p,
+        "index_manifest": index_man_p,
+        "index_jsonl": index_jsonl_p,
+    }
+    files_out: dict[str, Any] = {}
+    missing: list[str] = []
+    for key, path in targets.items():
+        if path.is_file():
+            files_out[key] = {
+                "path": path.resolve().as_posix(),
+                "sha256": _sha256_file(path),
+                "present": True,
+            }
+        else:
+            missing.append(key)
+            files_out[key] = {
+                "path": path.as_posix(),
+                "sha256": None,
+                "present": False,
+            }
+    canon_parts = [f"{k}={files_out[k]['sha256']}\n" for k in sorted(files_out) if files_out[k]["sha256"]]
+    aggregate = hashlib.sha256("".join(canon_parts).encode("utf-8")).hexdigest()
+    return aggregate, files_out, missing
+
+
 def run_digest_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     """Write ``run_digest.json`` with per-file SHA-256 and a deterministic aggregate hash."""
     dcfg = cfg.get("digest") or {}
@@ -60,15 +92,12 @@ def run_digest_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     out_name = str(dcfg.get("manifest_filename", "run_digest.json")).strip() or "run_digest.json"
     out_path = root / out_name
 
-    witness_p = _witness_manifest_path(cfg)
-    finish_p = _finish_manifest_path(cfg)
-    index_man_p, index_jsonl_p = _index_paths(cfg)
-
+    index_man_p = _index_paths(cfg)[0]
     targets: dict[str, Path] = {
-        "witness_manifest": witness_p,
-        "finish_manifest": finish_p,
+        "witness_manifest": _witness_manifest_path(cfg),
+        "finish_manifest": _finish_manifest_path(cfg),
         "index_manifest": index_man_p,
-        "index_jsonl": index_jsonl_p,
+        "index_jsonl": _index_paths(cfg)[1],
     }
 
     if dcfg.get("dry_run", False):
@@ -85,23 +114,7 @@ def run_digest_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         )
 
     allow_missing = bool(dcfg.get("allow_missing", False))
-    files_out: dict[str, Any] = {}
-    missing: list[str] = []
-
-    for key, path in targets.items():
-        if path.is_file():
-            files_out[key] = {
-                "path": path.resolve().as_posix(),
-                "sha256": _sha256_file(path),
-                "present": True,
-            }
-        else:
-            missing.append(key)
-            files_out[key] = {
-                "path": path.as_posix(),
-                "sha256": None,
-                "present": False,
-            }
+    aggregate, files_out, missing = compute_tail_fingerprint(cfg)
 
     if missing and not allow_missing:
         raise FileNotFoundError(
@@ -109,9 +122,6 @@ def run_digest_stage(cfg: dict[str, Any]) -> dict[str, Any]:
             + ", ".join(missing)
             + ". Run the pipeline through `make index`, or set `digest.allow_missing: true`."
         )
-
-    canon_parts = [f"{k}={files_out[k]['sha256']}\n" for k in sorted(files_out) if files_out[k]["sha256"]]
-    aggregate = hashlib.sha256("".join(canon_parts).encode("utf-8")).hexdigest()
 
     payload: dict[str, Any] = {
         "aggregate_sha256": aggregate,

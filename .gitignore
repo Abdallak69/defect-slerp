@@ -17,6 +17,9 @@ paper/figs/*
 !checkpoints/.gitkeep
 !outputs/**/.gitkeep
 !paper/figs/.gitkeep
+!paper/figs/*.png
+!paper/figs/*.json
+!paper/figs/*.txt
 
 # Local notebooks/runtime state
 .ipynb_checkpoints/

@@ -78,6 +78,7 @@ def _gather_pairs(cfg: dict[str, Any]) -> list[tuple[Path, str]]:
 
     if ecfg.get("include_eval_chain", True):
         add(output_root / "eval" / "summary.json", "eval_summary.json")
+        add(output_root / "quality" / "summary.json", "quality_summary.json")
         add(output_root / "stats.json", "stats.json")
         add(output_root / "results.csv", "results.csv")
 

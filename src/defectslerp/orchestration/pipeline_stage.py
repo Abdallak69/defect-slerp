@@ -5,13 +5,22 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from defectslerp.orchestration.ack_stage import run_ack_stage
 from defectslerp.orchestration.archive_stage import run_archive_stage
+from defectslerp.orchestration.attest_stage import run_attest_stage
+from defectslerp.orchestration.belay_stage import run_belay_stage
 from defectslerp.orchestration.bundle_stage import run_bundle_stage
+from defectslerp.orchestration.buoy_stage import run_buoy_stage
+from defectslerp.orchestration.certify_stage import run_certify_stage
 from defectslerp.orchestration.classify_stage import run_classify_stage
+from defectslerp.orchestration.cleat_stage import run_cleat_stage
 from defectslerp.orchestration.closeout_stage import run_closeout_stage
 from defectslerp.orchestration.complete_stage import run_complete_stage
 from defectslerp.orchestration.data_stage import run_data_stage
 from defectslerp.orchestration.digest_stage import run_digest_stage
+from defectslerp.orchestration.dock_stage import run_dock_stage
+from defectslerp.orchestration.emit_stage import run_emit_stage
+from defectslerp.orchestration.enroll_stage import run_enroll_stage
 from defectslerp.orchestration.evaluate_stage import run_evaluate_stage
 from defectslerp.orchestration.export_stage import run_export_stage
 from defectslerp.orchestration.figures_stage import run_figures_stage
@@ -20,20 +29,32 @@ from defectslerp.orchestration.finish_stage import run_finish_stage
 from defectslerp.orchestration.gate_stage import run_gate_stage
 from defectslerp.orchestration.generate_stage import run_generate_stage
 from defectslerp.orchestration.handoff_stage import run_handoff_stage
+from defectslerp.orchestration.haul_stage import run_haul_stage
 from defectslerp.orchestration.index_stage import run_index_stage
 from defectslerp.orchestration.ledger_stage import run_ledger_stage
+from defectslerp.orchestration.lock_stage import run_lock_stage
 from defectslerp.orchestration.lora_stage import run_lora_stage
+from defectslerp.orchestration.moor_stage import run_moor_stage
 from defectslerp.orchestration.pack_stage import run_pack_stage
 from defectslerp.orchestration.paper_stage import run_paper_stage
+from defectslerp.orchestration.pin_stage import run_pin_stage
 from defectslerp.orchestration.provenance_stage import run_provenance_stage
 from defectslerp.orchestration.publish_stage import run_publish_stage
+from defectslerp.orchestration.quality_stage import run_quality_stage
+from defectslerp.orchestration.ratify_stage import run_ratify_stage
 from defectslerp.orchestration.receipt_stage import run_receipt_stage
+from defectslerp.orchestration.reeve_stage import run_reeve_stage
+from defectslerp.orchestration.register_stage import run_register_stage
+from defectslerp.orchestration.relay_stage import run_relay_stage
 from defectslerp.orchestration.release_stage import run_release_stage
 from defectslerp.orchestration.report_stage import run_report_stage
 from defectslerp.orchestration.seal_stage import run_seal_stage
 from defectslerp.orchestration.snapshot_stage import run_snapshot_stage
 from defectslerp.orchestration.stats_stage import run_stats_stage
+from defectslerp.orchestration.tier0_stage import run_tier0_stage
 from defectslerp.orchestration.verify_stage import run_verify_stage
+from defectslerp.orchestration.vouch_stage import run_vouch_stage
+from defectslerp.orchestration.warp_stage import run_warp_stage
 from defectslerp.orchestration.witness_stage import run_witness_stage
 
 DEFAULT_STAGE_ORDER = (
@@ -41,8 +62,10 @@ DEFAULT_STAGE_ORDER = (
     "lora",
     "generate",
     "filter",
+    "quality",
     "classify",
     "evaluate",
+    "tier0",
     "paper",
     "report",
     "stats",
@@ -67,6 +90,25 @@ DEFAULT_STAGE_ORDER = (
     "finish",
     "index",
     "digest",
+    "lock",
+    "emit",
+    "ack",
+    "certify",
+    "register",
+    "pin",
+    "attest",
+    "relay",
+    "vouch",
+    "ratify",
+    "enroll",
+    "moor",
+    "dock",
+    "buoy",
+    "cleat",
+    "belay",
+    "warp",
+    "haul",
+    "reeve",
 )
 
 
@@ -85,8 +127,10 @@ def _handlers() -> dict[str, Callable[..., Any]]:
         "lora": run_lora_stage,
         "generate": run_generate_stage,
         "filter": run_filter_stage,
+        "quality": run_quality_stage,
         "classify": run_classify_stage,
         "evaluate": run_evaluate_stage,
+        "tier0": run_tier0_stage,
         "paper": run_paper_stage,
         "report": run_report_stage,
         "stats": run_stats_stage,
@@ -111,6 +155,25 @@ def _handlers() -> dict[str, Callable[..., Any]]:
         "finish": run_finish_stage,
         "index": run_index_stage,
         "digest": run_digest_stage,
+        "lock": run_lock_stage,
+        "emit": run_emit_stage,
+        "ack": run_ack_stage,
+        "certify": run_certify_stage,
+        "register": run_register_stage,
+        "pin": run_pin_stage,
+        "attest": run_attest_stage,
+        "relay": run_relay_stage,
+        "vouch": run_vouch_stage,
+        "ratify": run_ratify_stage,
+        "enroll": run_enroll_stage,
+        "moor": run_moor_stage,
+        "dock": run_dock_stage,
+        "buoy": run_buoy_stage,
+        "cleat": run_cleat_stage,
+        "belay": run_belay_stage,
+        "warp": run_warp_stage,
+        "haul": run_haul_stage,
+        "reeve": run_reeve_stage,
     }
 
 

@@ -27,6 +27,17 @@ def _exists(p: Path) -> bool:
     return p.is_file()
 
 
+def _is_cpu_submission(cfg: dict[str, Any]) -> bool:
+    verify_cfg = cfg.get("verify") or {}
+    exp_cfg = cfg.get("experiment") or {}
+    conditions = {str(condition).upper() for condition in exp_cfg.get("conditions", [])}
+    mode = str(exp_cfg.get("submission_mode", "")).strip().lower()
+    return bool(verify_cfg.get("cpu_submission", False)) or mode in {
+        "cpu_fallback",
+        "pipeline_c_cpu",
+    } or conditions == {"E0", "E2"}
+
+
 def run_complete_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     """Write ``run_complete.json`` with timestamps and a compact artifact presence map."""
     ccfg = cfg.get("complete") or {}
@@ -44,7 +55,7 @@ def run_complete_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     fig_name = str(cfg.get("figures", {}).get("macro_f1_chart_filename", "macro_f1_by_condition.png"))
 
     artifacts: dict[str, bool] = {
-        "eval_summary": _exists(output_root / "eval" / "summary.json"),
+        "quality_summary": _exists(output_root / "quality" / "summary.json"),
         "stats_json": _exists(output_root / "stats.json"),
         "results_csv": _exists(output_root / "results.csv"),
         "report_index": _exists(output_root / "report" / "index.md"),
@@ -56,6 +67,19 @@ def run_complete_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "archive_manifest": _exists(resolve_archive_root(cfg) / "archive_manifest.json"),
         "release_manifest": _exists(resolve_release_root(cfg) / "release_manifest.json"),
     }
+    if _is_cpu_submission(cfg):
+        artifacts.update(
+            {
+                "eval_condition_E0_summary": _exists(
+                    output_root / "eval" / "conditions" / "E0" / "summary.json"
+                ),
+                "eval_condition_E2_summary": _exists(
+                    output_root / "eval" / "conditions" / "E2" / "summary.json"
+                ),
+            }
+        )
+    else:
+        artifacts["eval_summary"] = _exists(output_root / "eval" / "summary.json")
 
     verify_pass: bool | None = None
     vr = resolve_verify_root(cfg) / "verify_report.json"
@@ -91,6 +115,7 @@ def run_complete_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "config_seed": cfg.get("seed"),
         "artifacts_present": artifacts,
         "n_artifacts_present": sum(1 for v in artifacts.values() if v),
+        "n_artifacts_total": len(artifacts),
         "verify_pass": verify_pass,
         "release_sha256_prefix": release_sha256_prefix,
         "ledger_rows": ledger_rows,
@@ -103,6 +128,7 @@ def run_complete_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "dry_run": False,
         "stamp_path": stamp_path.as_posix(),
         "n_artifacts_present": payload["n_artifacts_present"],
+        "n_artifacts_total": payload["n_artifacts_total"],
         "verify_pass": verify_pass,
         "ledger_rows": ledger_rows,
     }

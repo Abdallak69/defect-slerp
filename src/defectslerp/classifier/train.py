@@ -153,4 +153,11 @@ def evaluate_classifier(model: Any, test_loader: Any, class_names: list[str], de
 
 def run_seed(condition_id: str, seed: int, config: dict) -> dict:
     """Run one condition/seed classifier experiment."""
-    raise NotImplementedError("Orchestrate via defectslerp.orchestration.classify_stage.run_classify_stage.")
+    from defectslerp.orchestration.classify_stage import run_classify_stage
+
+    cfg = dict(config)
+    cfg["seed"] = int(seed)
+    exp = dict(cfg.get("experiment", {}))
+    exp["active_condition"] = condition_id
+    cfg["experiment"] = exp
+    return run_classify_stage(cfg)

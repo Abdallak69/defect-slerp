@@ -210,7 +210,10 @@ def run_stats_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "eval_summary_path": eval_path.as_posix() if single is not None else None,
         "conditions_loaded": sorted(by_cond.keys()),
-        "aggregate": (single or {}).get("aggregate"),
+        "aggregate": None if by_cond else (single or {}).get("aggregate"),
+        "condition_aggregates": {
+            name: summary.get("aggregate") for name, summary in sorted(by_cond.items())
+        },
         "comparisons": comparisons,
         "note": (
             "Threshold keys reference experiment.*_threshold_pp (percentage points); "

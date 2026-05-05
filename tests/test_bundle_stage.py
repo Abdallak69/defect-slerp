@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from defectslerp.orchestration.bundle_stage import resolve_bundle_root, run_bundle_stage
+from defectslerp.orchestration.bundle_stage import (
+    bundle_artifact_specs,
+    resolve_bundle_root,
+    run_bundle_stage,
+)
 
 
 def test_resolve_bundle_root_default(tmp_path: Path) -> None:
@@ -47,6 +51,25 @@ def test_run_bundle_stage_writes_manifest(tmp_path: Path) -> None:
     assert result["n_present"] >= 6
     data = json.loads(Path(result["manifest_path"]).read_text(encoding="utf-8"))
     assert data["n_present"] == result["n_present"]
+
+
+def test_bundle_artifact_specs_use_latest_quality_metrics(tmp_path: Path) -> None:
+    out = tmp_path / "outputs"
+    latest_metrics = out / "quality" / "seed_42" / "vae_only" / "quality_metrics.json"
+    latest_metrics.parent.mkdir(parents=True)
+    latest_metrics.write_text("{}", encoding="utf-8")
+    (out / "quality" / "summary.json").write_text(
+        json.dumps({"latest_metrics_path": latest_metrics.as_posix()}),
+        encoding="utf-8",
+    )
+    cfg = {
+        "paths": {"output_root": str(out), "paper_root": str(tmp_path / "paper")},
+        "quality": {"seed": 123, "mode": "diffusion"},
+    }
+
+    specs = dict(bundle_artifact_specs(cfg))
+
+    assert specs["quality_metrics"] == latest_metrics
 
 
 def test_run_bundle_stage_fail_on_missing(tmp_path: Path) -> None:

@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from defectslerp.orchestration.quality_stage import resolve_quality_output_dir
+
 
 def resolve_bundle_root(cfg: dict[str, Any]) -> Path:
     """Directory containing ``bundle_manifest.json`` (default: ``<output_root>/bundle``)."""
@@ -36,6 +38,40 @@ def _mirror_path(bundle_root: Path, output_root: Path, paper_root: Path, src: Pa
         return mirror / "other" / src_r.name
 
 
+def _quality_metrics_artifact_path(cfg: dict[str, Any], output_root: Path) -> Path:
+    """Return active quality metrics, or latest summary metrics when active output is absent."""
+    metrics_path = resolve_quality_output_dir(cfg) / "quality_metrics.json"
+    if metrics_path.is_file():
+        return metrics_path
+
+    summary_path = output_root / "quality" / "summary.json"
+    if not summary_path.is_file():
+        return metrics_path
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return metrics_path
+
+    latest = summary.get("latest_metrics_path") if isinstance(summary, dict) else None
+    if isinstance(latest, str) and latest.strip():
+        return Path(latest)
+    return metrics_path
+
+
+def _is_cpu_submission(cfg: dict[str, Any]) -> bool:
+    exp = cfg.get("experiment") or {}
+    conditions = {str(c).upper() for c in exp.get("conditions", [])}
+    raw = str(exp.get("submission_mode", "")).strip().lower()
+    return raw in {"cpu_fallback", "pipeline_c_cpu"} or conditions == {"E0", "E2"}
+
+
+def _cpu_seeds(cfg: dict[str, Any]) -> list[int]:
+    exp = cfg.get("experiment") or {}
+    data = cfg.get("data") or {}
+    raw = exp.get("mvp_seeds") or data.get("seeds") or [cfg.get("seed", 42)]
+    return [int(seed) for seed in raw]
+
+
 def bundle_artifact_specs(cfg: dict[str, Any]) -> list[tuple[str, Path]]:
     paths = cfg.get("paths", {})
     output_root = Path(paths.get("output_root", "outputs"))
@@ -44,7 +80,7 @@ def bundle_artifact_specs(cfg: dict[str, Any]) -> list[tuple[str, Path]]:
     extra = cfg.get("bundle", {}).get("extra_paths") or []
     specs: list[tuple[str, Path]] = [
         ("run_manifest", output_root / "manifest.json"),
-        ("eval_summary", output_root / "eval" / "summary.json"),
+        ("quality_summary", output_root / "quality" / "summary.json"),
         ("stats_json", output_root / "stats.json"),
         ("results_csv", output_root / "results.csv"),
         ("report_index", output_root / "report" / "index.md"),
@@ -53,6 +89,33 @@ def bundle_artifact_specs(cfg: dict[str, Any]) -> list[tuple[str, Path]]:
         ("figures_manifest", paper_root / "figs" / "figures_manifest.json"),
         ("macro_f1_chart", paper_root / "figs" / fig_name),
     ]
+    if _is_cpu_submission(cfg):
+        specs.extend(
+            [
+                ("eval_condition_E0", output_root / "eval" / "conditions" / "E0" / "summary.json"),
+                ("eval_condition_E2", output_root / "eval" / "conditions" / "E2" / "summary.json"),
+            ]
+        )
+        for seed in _cpu_seeds(cfg):
+            specs.extend(
+                [
+                    (
+                        f"filter_summary_seed_{seed}",
+                        output_root / "filter" / f"seed_{seed}" / "vae_only" / "summary.json",
+                    ),
+                    (
+                        f"quality_metrics_seed_{seed}",
+                        output_root / "quality" / f"seed_{seed}" / "vae_only" / "quality_metrics.json",
+                    ),
+                ]
+            )
+    else:
+        specs.extend(
+            [
+                ("eval_summary", output_root / "eval" / "summary.json"),
+                ("quality_metrics", _quality_metrics_artifact_path(cfg, output_root)),
+            ]
+        )
     for i, raw in enumerate(extra):
         if isinstance(raw, str) and raw.strip():
             specs.append((f"extra_{i}", Path(raw)))

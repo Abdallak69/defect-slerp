@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from defectslerp.orchestration.evaluate_stage import (
+    active_evaluation_condition,
     classify_metrics_path,
     extract_seed_result,
     resolve_evaluation_seeds,
@@ -91,6 +92,32 @@ def test_run_evaluate_stage_partial_missing(tmp_path: Path) -> None:
 def test_classify_metrics_path() -> None:
     cfg = {"paths": {"output_root": "outputs"}}
     assert classify_metrics_path(cfg, 42) == Path("outputs/classify/seed_42/metrics.json")
+
+
+def test_condition_evaluate_writes_condition_summary(tmp_path: Path) -> None:
+    out = tmp_path / "outputs"
+    d = out / "classify" / "conditions" / "E3" / "seed_42"
+    d.mkdir(parents=True)
+    (d / "metrics.json").write_text(
+        json.dumps(
+            {
+                "seed": 42,
+                "condition": "E3",
+                "test_metrics": {"macro_f1": 0.6, "accuracy": 0.7, "balanced_accuracy": 0.65},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = {
+        "paths": {"output_root": str(out)},
+        "evaluation": {"condition": "E3", "seeds": [42]},
+        "experiment": {},
+    }
+    assert active_evaluation_condition(cfg) == "E3"
+    assert classify_metrics_path(cfg, 42) == d / "metrics.json"
+    result = run_evaluate_stage(cfg)
+    assert Path(result["summary_path"]) == out / "eval" / "conditions" / "E3" / "summary.json"
 
 
 def test_run_evaluate_stage_dry_run(tmp_path: Path) -> None:

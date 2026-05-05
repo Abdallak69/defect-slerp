@@ -1,6 +1,7 @@
-.PHONY: data lora generate filter classify evaluate paper report stats figures bundle verify archive release ledger complete provenance export seal gate receipt publish closeout snapshot pack handoff witness finish index digest pipeline test test-data test-major lint smoke
+.PHONY: data lora generate filter classify evaluate quality tier0 cpu-submission paper report stats figures bundle verify archive release ledger complete provenance export seal gate receipt publish closeout snapshot pack handoff witness finish index digest lock emit ack certify register pin attest relay vouch ratify enroll moor dock buoy cleat belay warp haul reeve pipeline test test-data test-major lint smoke
 
 CONFIG ?= configs/base.yaml
+CPU_CONFIG ?= configs/cpu_submission.yaml
 PYTHON ?= python
 PYTHONPATH := src
 
@@ -21,6 +22,15 @@ classify:
 
 evaluate:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli evaluate --config $(CONFIG)
+
+quality:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli quality --config $(CONFIG)
+
+tier0:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli tier0 --config $(CONFIG)
+
+cpu-submission:
+	CONFIG=$(CPU_CONFIG) bash scripts/run_cpu_submission.sh
 
 paper:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli paper --config $(CONFIG)
@@ -93,6 +103,63 @@ index:
 
 digest:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli digest --config $(CONFIG)
+
+lock:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli lock --config $(CONFIG)
+
+emit:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli emit --config $(CONFIG)
+
+ack:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli ack --config $(CONFIG)
+
+certify:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli certify --config $(CONFIG)
+
+register:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli register --config $(CONFIG)
+
+pin:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli pin --config $(CONFIG)
+
+attest:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli attest --config $(CONFIG)
+
+relay:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli relay --config $(CONFIG)
+
+vouch:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli vouch --config $(CONFIG)
+
+ratify:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli ratify --config $(CONFIG)
+
+enroll:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli enroll --config $(CONFIG)
+
+moor:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli moor --config $(CONFIG)
+
+dock:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli dock --config $(CONFIG)
+
+buoy:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli buoy --config $(CONFIG)
+
+cleat:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli cleat --config $(CONFIG)
+
+belay:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli belay --config $(CONFIG)
+
+warp:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli warp --config $(CONFIG)
+
+haul:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli haul --config $(CONFIG)
+
+reeve:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli reeve --config $(CONFIG)
 
 pipeline:
 	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m defectslerp.orchestration.cli pipeline --config $(CONFIG)

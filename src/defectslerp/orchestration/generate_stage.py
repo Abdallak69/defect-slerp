@@ -12,6 +12,7 @@ from defectslerp.diffusion.lora import (
     load_lora_checkpoint,
     prompt_for_defect,
     require_diffusion_dependencies,
+    require_vae_dependencies,
     torch_dtype_for_precision,
 )
 from defectslerp.interpolation.pipelines import generate_interpolation_grid
@@ -20,6 +21,39 @@ from defectslerp.orchestration.lora_stage import (
     select_device,
     split_path_for_seed,
 )
+
+
+def within_class_pairs(
+    cfg: dict[str, Any],
+    max_pairs: int | None = None,
+    max_pairs_per_class: int | None = None,
+) -> list[tuple[Path, Path, str]]:
+    """Within-defect-class pairs from the train split; prompt class is that defect class.
+
+    ``max_pairs`` is the legacy global cap. ``max_pairs_per_class`` is the CPU-submission path
+    and keeps E2 synthetic samples balanced across bottle defect classes.
+    """
+    seed = int(cfg.get("diffusion", {}).get("seed", cfg.get("seed", 42)))
+    split_path = split_path_for_seed(cfg, seed)
+    if not split_path.exists():
+        raise FileNotFoundError(f"Split file missing: {split_path}. Run `make data` first.")
+    split = load_split_json(split_path)
+    train = split["train"]
+    pairs: list[tuple[Path, Path, str]] = []
+    for defect_class in BOTTLE_DEFECT_CLASSES:
+        paths = sorted(train.get(defect_class, []))
+        class_count = 0
+        for idx, path_a in enumerate(paths):
+            for path_b in paths[idx + 1 :]:
+                pairs.append((path_a, path_b, defect_class))
+                class_count += 1
+                if max_pairs is not None and len(pairs) >= max_pairs:
+                    return pairs
+                if max_pairs_per_class is not None and class_count >= max_pairs_per_class:
+                    break
+            if max_pairs_per_class is not None and class_count >= max_pairs_per_class:
+                break
+    return pairs
 
 
 def resolve_lora_checkpoint(cfg: dict[str, Any]) -> Path:
@@ -46,23 +80,8 @@ def resolve_lora_checkpoint(cfg: dict[str, Any]) -> Path:
 
 
 def cross_class_pairs(cfg: dict[str, Any], max_pairs: int) -> list[tuple[Path, Path, str]]:
-    """First-image cross-class pairs from the train split; prompt class is the first defect."""
-    seed = int(cfg.get("diffusion", {}).get("seed", cfg.get("seed", 42)))
-    split_path = split_path_for_seed(cfg, seed)
-    if not split_path.exists():
-        raise FileNotFoundError(f"Split file missing: {split_path}. Run `make data` first.")
-    split = load_split_json(split_path)
-    train = split["train"]
-    pairs: list[tuple[Path, Path, str]] = []
-    for i, ca in enumerate(BOTTLE_DEFECT_CLASSES):
-        for cb in BOTTLE_DEFECT_CLASSES[i + 1 :]:
-            la = train.get(ca, [])
-            lb = train.get(cb, [])
-            if la and lb:
-                pairs.append((la[0], lb[0], ca))
-                if len(pairs) >= max_pairs:
-                    return pairs
-    return pairs
+    """Backward-compatible alias; v1 uses within-class SLERP to preserve defect labels."""
+    return within_class_pairs(cfg, max_pairs)
 
 
 def run_generate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -73,25 +92,41 @@ def run_generate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
     diffusion_cfg = cfg.get("diffusion", {})
 
     mode = str(interp_cfg.get("mode", "diffusion")).lower().strip()
-    max_pairs = int(gen_cfg.get("max_pairs", 6))
+    max_pairs_raw = gen_cfg.get("max_pairs")
+    max_pairs_per_class_raw = gen_cfg.get("max_pairs_per_class")
+    if max_pairs_raw is None and max_pairs_per_class_raw is None:
+        max_pairs_raw = 6
+    max_pairs = int(max_pairs_raw) if max_pairs_raw is not None else None
+    max_pairs_per_class = (
+        int(max_pairs_per_class_raw) if max_pairs_per_class_raw is not None else None
+    )
     seed = int(diffusion_cfg.get("seed", cfg.get("seed", 42)))
     output_root = Path(cfg.get("paths", {}).get("output_root", "outputs"))
     out_dir = output_root / "generate" / f"seed_{seed}" / mode
 
-    pairs_meta = cross_class_pairs(cfg, max_pairs)
+    pairs_meta = within_class_pairs(
+        cfg,
+        max_pairs=max_pairs,
+        max_pairs_per_class=max_pairs_per_class,
+    )
     pair_paths = [(a, b) for a, b, _ in pairs_meta]
     prompts = [prompt_for_defect(prompt_class) for _, _, prompt_class in pairs_meta]
+    pairs_by_class = {
+        class_name: sum(1 for _a, _b, prompt_class in pairs_meta if prompt_class == class_name)
+        for class_name in BOTTLE_DEFECT_CLASSES
+    }
 
     if gen_cfg.get("dry_run", False):
         return {
             "seed": seed,
             "mode": mode,
             "pairs": len(pair_paths),
+            "pairs_by_class": pairs_by_class,
             "out_dir": out_dir.as_posix(),
             "dry_run": True,
         }
 
-    deps = require_diffusion_dependencies()
+    deps = require_vae_dependencies() if mode == "vae_only" else require_diffusion_dependencies()
     torch = deps["torch"]
     alphas = [float(x) for x in interp_cfg.get("alphas", [0.2, 0.4, 0.6, 0.8])]
     resolution = int(data_cfg.get("resolution_diffusion", 512))
@@ -168,6 +203,7 @@ def run_generate_stage(cfg: dict[str, Any]) -> dict[str, Any]:
         "seed": seed,
         "mode": mode,
         "pairs": len(pair_paths),
+        "pairs_by_class": pairs_by_class,
         "out_dir": out_dir.as_posix(),
         "dry_run": False,
     }
